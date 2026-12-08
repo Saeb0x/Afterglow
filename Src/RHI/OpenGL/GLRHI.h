@@ -2,6 +2,7 @@
 #define AG_GLRHI_H
 
 #include "Core/Types.h"
+#include "GLM/ext/matrix_float4x4.hpp"
 
 enum GLRHIProfile
 {
@@ -59,7 +60,7 @@ struct GLRHIVertexAttribute
 	uint8 Binding;
 	uint8 ComponentCount;
 	GLRHIVertexAttributeType Type;
-	bool IsNormalized;
+	bool Normalize;
 	uint32 Offset;
 };
 
@@ -93,6 +94,11 @@ enum GLRHIPrimitive
 	GLRHI_PRIMITIVE_TRIANGLE
 };
 
+struct GLRHIUniformDescription
+{
+	uint8 Location;
+};
+
 bool GLRHIInit(const GLRHIContextConfig& contextConfig, void* windowHandle, uint16 windowWidth,
 			   uint16 windowHeight);
 bool GLRHIShutdown();
@@ -111,6 +117,9 @@ void GLRHIDeleteBuffer(GLRHIBuffer& buffer);
 GLRHIShaderProgram GLRHICreateShaderProgram(const GLRHIShaderProgramDescription& description);
 void GLRHIBindShaderProgram(GLRHIShaderProgram shaderProgram);
 void GLRHIDeleteShaderProgram(GLRHIShaderProgram& shaderProgram);
+
+void GLRHISetUniformMat4(GLRHIShaderProgram shaderProgram,
+						 const GLRHIUniformDescription& description, const glm::mat4& matrix);
 
 void GLRHIDraw(GLRHIPrimitive primitive, uint32 firstVertex, uint32 vertexCount);
 

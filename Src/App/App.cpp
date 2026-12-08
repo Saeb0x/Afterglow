@@ -19,14 +19,10 @@ void AppUpdate()
 void AppRender()
 {
 	RendererBegin();
-	RendererDrawPoint({ 0.5f, 0.5f }, { 0.75f, 0.87f, 1.0f, 1.0f });
-	RendererDrawLine({ 0.0f, 0.0f }, { 0.0f, 0.5f }, { 0.0f, 1.0f, 0.0f, 1.0f });
-	RendererDrawLine({ 0.0f, 0.0f }, { 0.0f, -0.5f }, { 0.0f, 1.0f, 0.0f, 1.0f });
-	RendererDrawLine({ 0.5f, 0.0f }, { 0.0f, -0.5f }, { 0.0f, 1.0f, 0.0f, 1.0f });
-	RendererDrawLine({ 0.0f, -0.5f }, { -0.5f, 0.0f }, { 0.0f, 1.0f, 0.0f, 1.0f });
-	RendererDrawPoint({ -0.5f, -0.5f }, { 0.75f, 0.87f, 1.0f, 1.0f });
-	RendererDrawTriangle({ 0.25f, 0.25f }, { -0.25f, 0.25f }, { 0.25f, -0.25f },
-						 { 0.75f, 0.87f, 1.0f, 1.0f });
+	RendererDrawPoint({ 640.0f, 360.0f }, { 0.75f, 0.87f, 1.0f, 1.0f });
+	RendererDrawLine({ 50.0f, 0.0f }, { 0.0f, 50.0f }, { 1.0f, 0.0f, 0.0f, 1.0f });
+	RendererDrawLine({ 100.0f, 0.0f }, { 0.0f, 100.0f }, { 0.0f, 1.0f, 0.0f, 1.0f });
+	RendererDrawLine({ 200.0f, 0.0f }, { 0.0f, 200.0f }, { 0.0f, 0.0f, 1.0f, 1.0f });
 	RendererEnd();
 }
 

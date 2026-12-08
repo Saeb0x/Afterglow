@@ -4,6 +4,9 @@
 #include "Platform/Platform.h"
 #include "RHI/OpenGL/GLRHI.h"
 
+#include "GLM/ext/matrix_float4x4.hpp"
+#include "GLM/gtc/matrix_transform.hpp"
+
 #define AG_RENDERER_MAX_VERTICES 16384
 #define AG_RENDERER_MAX_COMMANDS 1024
 
@@ -33,6 +36,7 @@ static struct
 	RendererDrawCommand Commands[AG_RENDERER_MAX_COMMANDS];
 	uint32 CommandCount;
 
+	glm::mat4 ViewProjectionMatrix;
 } RendererState;
 
 static void RendererSubmit(GLRHIPrimitive primitive, const RendererVertex* vertices,
@@ -56,7 +60,8 @@ static void RendererSubmit(GLRHIPrimitive primitive, const RendererVertex* verti
 		RendererDrawCommand& previousDrawCommand =
 			RendererState.Commands[RendererState.CommandCount - 1];
 
-		if(previousDrawCommand.Primitive == primitive && ((previousDrawCommand.FirstVertex + previousDrawCommand.VertexCount) == firstVertex))
+		if(previousDrawCommand.Primitive == primitive &&
+		   ((previousDrawCommand.FirstVertex + previousDrawCommand.VertexCount) == firstVertex))
 		{
 			previousDrawCommand.VertexCount += vertexCount;
 			return;
@@ -122,8 +127,8 @@ bool RendererInit()
 		return (false);
 	}
 
-	char vertexShaderSource[256] = {};
-	char fragmentShaderSource[256] = {};
+	char vertexShaderSource[512] = {};
+	char fragmentShaderSource[512] = {};
 
 	if(!PlatformReadFile(vertexShaderSource, sizeof(vertexShaderSource),
 						 "C:/Dev/Afterglow/Data/Shaders/renderer_vertex.glsl") ||
@@ -172,6 +177,12 @@ bool RendererShutdown()
 
 void RendererBegin()
 {
+	RendererState.ViewProjectionMatrix = glm::ortho(0.0f, 1280.0f, 720.0f, 0.0f);
+
+	GLRHIUniformDescription uniformDescription = {};
+	uniformDescription.Location = 2;
+	GLRHISetUniformMat4(RendererState.ShaderProgram, uniformDescription, RendererState.ViewProjectionMatrix);
+
 	RendererState.VertexCount = 0;
 	RendererState.CommandCount = 0;
 }

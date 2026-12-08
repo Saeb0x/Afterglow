@@ -14,6 +14,8 @@
 #endif
 #include "GL/glext.h"
 
+#include "GLM/gtc/type_ptr.hpp"
+
 struct GLRHIContext
 {
 #if AG_PLATFORM_WINDOWS
@@ -45,7 +47,7 @@ PFNGLVERTEXARRAYATTRIBFORMATPROC glVertexArrayAttribFormat = nullptr;
 PFNGLVERTEXARRAYATTRIBBINDINGPROC glVertexArrayAttribBinding = nullptr;
 PFNGLENABLEVERTEXARRAYATTRIBPROC glEnableVertexArrayAttrib = nullptr;
 
-PFNGLUNIFORMMATRIX4FVPROC glUniformMatrix4fv = nullptr;
+PFNGLPROGRAMUNIFORMMATRIX4FVPROC glProgramUniformMatrix4fv = nullptr;
 
 PFNGLCREATESHADERPROC glCreateShader = nullptr;
 PFNGLDELETESHADERPROC glDeleteShader = nullptr;
@@ -114,7 +116,8 @@ static void GLRHILoadFunctions()
 	glEnableVertexArrayAttrib =
 		(PFNGLENABLEVERTEXARRAYATTRIBPROC)GLRHIGetOpenGLFunction("glEnableVertexArrayAttrib");
 
-	glUniformMatrix4fv = (PFNGLUNIFORMMATRIX4FVPROC)GLRHIGetOpenGLFunction("glUniformMatrix4fv");
+	glProgramUniformMatrix4fv =
+		(PFNGLPROGRAMUNIFORMMATRIX4FVPROC)GLRHIGetOpenGLFunction("glProgramUniformMatrix4fv");
 
 	glCreateShader = (PFNGLCREATESHADERPROC)GLRHIGetOpenGLFunction("glCreateShader");
 	glDeleteShader = (PFNGLDELETESHADERPROC)GLRHIGetOpenGLFunction("glDeleteShader");
@@ -323,7 +326,7 @@ GLRHIVertexArray GLRHICreateVertexArray(const GLRHIVertexArrayDescription& descr
 		}
 
 		glVertexArrayAttribFormat(vertexArray, attribute.Location, attribute.ComponentCount, type,
-								  (attribute.IsNormalized) ? GL_TRUE : GL_FALSE, attribute.Offset);
+								  (attribute.Normalize) ? GL_TRUE : GL_FALSE, attribute.Offset);
 		glVertexArrayAttribBinding(vertexArray, attribute.Location, attribute.Binding);
 		glEnableVertexArrayAttrib(vertexArray, attribute.Location);
 	}
@@ -464,13 +467,19 @@ void GLRHIDeleteShaderProgram(GLRHIShaderProgram& shaderProgram)
 	}
 }
 
+void GLRHISetUniformMat4(GLRHIShaderProgram shaderProgram,
+						 const GLRHIUniformDescription& description, const glm::mat4& matrix)
+{
+	glProgramUniformMatrix4fv(shaderProgram, description.Location, 1, GL_FALSE,
+							  glm::value_ptr(matrix));
+}
+
 void GLRHIDraw(GLRHIPrimitive primitive, uint32 firstVertex, uint32 vertexCount)
 {
 	switch(primitive)
 	{
 		case GLRHI_PRIMITIVE_POINT:
 		{
-			glPointSize(40.0f);
 			glDrawArrays(GL_POINTS, firstVertex, vertexCount);
 			break;
 		}

@@ -294,8 +294,9 @@ void PlatformLoop()
 {
 	Win32Platform.Running = true;
 
-	LARGE_INTEGER beginCounter;
-	QueryPerformanceCounter(&beginCounter);
+	LARGE_INTEGER beginTimestampCounter;
+	QueryPerformanceCounter(&beginTimestampCounter);
+	uint64 beginCyclesCounter = __rdtsc();
 	while(Win32Platform.Running)
 	{
 		MSG message;
@@ -321,16 +322,20 @@ void PlatformLoop()
 		AppRender();
 		GLRHIPresent();
 
-		LARGE_INTEGER endCounter;
-		QueryPerformanceCounter(&endCounter);
+		uint64 endCyclesCounter = __rdtsc();
+		LARGE_INTEGER endTimestampCounter;
+		QueryPerformanceCounter(&endTimestampCounter);
 
-		int64 countsPerFrame = endCounter.QuadPart - beginCounter.QuadPart;
+		real64 cyclesPerFrame = (endCyclesCounter - beginCyclesCounter) / (1000.0 * 1000.0);
+		int64 countsPerFrame = endTimestampCounter.QuadPart - beginTimestampCounter.QuadPart;
 		int64 performanceCounterFrequency = Win32Platform.PerformanceCounterFrequency.QuadPart;
 		real64 frameTimeMs =
 			(1000.0 * (real64)countsPerFrame) / (real64)performanceCounterFrequency;
 		real64 fps = (real64)performanceCounterFrequency / (real64)countsPerFrame;
-		AG_LOG_DEBUG("Frame Time: %.2fms. FPS: %.2f", frameTimeMs, fps);
+		AG_LOG_DEBUG("Frame Time: %.2fms. Frame cycles: %.2fm, FPS: %.2f", frameTimeMs,
+					 cyclesPerFrame, fps);
 
-		beginCounter = endCounter;
+		beginCyclesCounter = endCyclesCounter;
+		beginTimestampCounter = endTimestampCounter;
 	}
 }
