@@ -1,6 +1,9 @@
 #if !defined(AG_APP_H)
 #define AG_APP_H
 
-void AppUpdateAndRender();
+bool AppInit();
+void AppUpdate();
+void AppRender();
+bool AppShutdown();
 
 #endif

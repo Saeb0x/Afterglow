@@ -7,8 +7,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE prevInstance, LPSTR commandLine
 {
 	(void)instance, (void)prevInstance, (void)commandLine, (void)showCommand;
 
-	PlatformInitConsole();
-	PlatformCreateWindow("Afterglow", 1280, 720);
+	PlatformConfig config = {};
+	config.ConsoleTitle = "Afterglow Console";
+	config.ConsoleWidth = 1200;
+	config.ConsoleHeight = 400;
+	config.WindowTitle = "Afterglow";
+	config.WindowWidth = 1280;
+	config.WindowHeight = 720;
+
+	PlatformCreateResources(config);
 	PlatformLoop();
 
 	return (0);

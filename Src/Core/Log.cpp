@@ -11,22 +11,22 @@ static const char* LogVerbosityName(LogVerbosity verbosity)
 {
 	switch(verbosity)
 	{
-		case LOGVERBOSITY_DEBUG:
+		case LOG_VERBOSITY_DEBUG:
 		{
 			return ("Debug");
 		}
 
-		case LOGVERBOSITY_INFO:
+		case LOG_VERBOSITY_INFO:
 		{
 			return ("Info");
 		}
 
-		case LOGVERBOSITY_WARNING:
+		case LOG_VERBOSITY_WARNING:
 		{
 			return ("Warning");
 		}
 
-		case LOGVERBOSITY_ERROR:
+		case LOG_VERBOSITY_ERROR:
 		{
 			return ("Error");
 		}
@@ -66,5 +66,5 @@ void Log(LogVerbosity verbosity, const char* format, ...)
 	line[length++] = '\n';
 	line[length] = '\0';
 
-	OutputCallback(verbosity, line, length);
+	OutputCallback(line, length);
 }

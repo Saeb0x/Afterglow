@@ -1,9 +1,7 @@
-#include "RHI/RHI.h"
+#include "GLRHI.h"
 
 #include "Core/Config.h"
 #include "Core/Log.h"
-
-#include <stdio.h>
 
 #if AG_PLATFORM_WINDOWS
 #define WIN32_LEAN_AND_MEAN
@@ -16,46 +14,51 @@
 #endif
 #include "GL/glext.h"
 
-struct GLRHIContextInfo
-{
-	GLint MajorVersion;
-	GLint MinorVersion;
-	char Profile[16];
-	bool IsForwardCompatible;
-};
-
-static struct
+struct GLRHIContext
 {
 #if AG_PLATFORM_WINDOWS
 	HWND WindowHandle;
 	HDC WindowDeviceContext;
 	HGLRC Context;
 #endif
-	GLRHIContextInfo ContextInfo;
+};
+
+static struct
+{
+	GLRHIContext Context;
 } GLRHIState;
 
 PFNGLCLEARBUFFERFVPROC glClearBufferfv = nullptr;
 
 PFNGLCREATEVERTEXARRAYSPROC glCreateVertexArrays = nullptr;
-PFNGLBINDVERTEXARRAYPROC glBindVertexArray = nullptr;
 PFNGLDELETEVERTEXARRAYSPROC glDeleteVertexArrays = nullptr;
-PFNGLGENBUFFERSPROC glGenBuffers = nullptr;
-PFNGLBINDBUFFERPROC glBindBuffer = nullptr;
-PFNGLBUFFERDATAPROC glBufferData = nullptr;
-PFNGLVERTEXATTRIBPOINTERPROC glVertexAttribPointer = nullptr;
-PFNGLENABLEVERTEXATTRIBARRAYPROC glEnableVertexAttribArray = nullptr;
+PFNGLBINDVERTEXARRAYPROC glBindVertexArray = nullptr;
+
+PFNGLCREATEBUFFERSPROC glCreateBuffers = nullptr;
+PFNGLDELETEBUFFERSPROC glDeleteBuffers = nullptr;
+PFNGLNAMEDBUFFERSTORAGEPROC glNamedBufferStorage = nullptr;
+PFNGLNAMEDBUFFERSUBDATAPROC glNamedBufferSubData = nullptr;
+PFNGLMAPNAMEDBUFFERRANGEPROC glMapNamedBufferRange = nullptr;
+PFNGLUNMAPNAMEDBUFFERPROC glUnmapNamedBuffer = nullptr;
+PFNGLVERTEXARRAYVERTEXBUFFERPROC glVertexArrayVertexBuffer = nullptr;
+PFNGLVERTEXARRAYATTRIBFORMATPROC glVertexArrayAttribFormat = nullptr;
+PFNGLVERTEXARRAYATTRIBBINDINGPROC glVertexArrayAttribBinding = nullptr;
+PFNGLENABLEVERTEXARRAYATTRIBPROC glEnableVertexArrayAttrib = nullptr;
+
+PFNGLUNIFORMMATRIX4FVPROC glUniformMatrix4fv = nullptr;
 
 PFNGLCREATESHADERPROC glCreateShader = nullptr;
+PFNGLDELETESHADERPROC glDeleteShader = nullptr;
 PFNGLSHADERSOURCEPROC glShaderSource = nullptr;
 PFNGLCOMPILESHADERPROC glCompileShader = nullptr;
-PFNGLGETSHADERIVPROC glGetShaderiv = nullptr;
 PFNGLATTACHSHADERPROC glAttachShader = nullptr;
-PFNGLDELETESHADERPROC glDeleteShader = nullptr;
+PFNGLGETSHADERIVPROC glGetShaderiv = nullptr;
+PFNGLGETSHADERINFOLOGPROC glGetShaderInfoLog = nullptr;
 
 PFNGLCREATEPROGRAMPROC glCreateProgram = nullptr;
+PFNGLDELETEPROGRAMPROC glDeleteProgram = nullptr;
 PFNGLLINKPROGRAMPROC glLinkProgram = nullptr;
 PFNGLUSEPROGRAMPROC glUseProgram = nullptr;
-PFNGLDELETEPROGRAMPROC glDeleteProgram = nullptr;
 
 static void* GLRHIGetOpenGLFunction(const char* name)
 {
@@ -65,7 +68,15 @@ static void* GLRHIGetOpenGLFunction(const char* name)
 	   (funcAddress == (void*)0x3) || (funcAddress == (void*)-1))
 	{
 		HMODULE glModule = LoadLibraryA("Opengl32.dll");
-		funcAddress = (void*)GetProcAddress(glModule, name);
+		if(glModule)
+		{
+			funcAddress = (void*)GetProcAddress(glModule, name);
+		}
+	}
+
+	if(!funcAddress)
+	{
+		AG_LOG_WARNING("Couldn't get the OpenGL function \"%s\".", name);
 	}
 
 	return (funcAddress);
@@ -81,55 +92,46 @@ static void GLRHILoadFunctions()
 
 	glCreateVertexArrays =
 		(PFNGLCREATEVERTEXARRAYSPROC)GLRHIGetOpenGLFunction("glCreateVertexArrays");
-	glBindVertexArray = (PFNGLBINDVERTEXARRAYPROC)GLRHIGetOpenGLFunction("glBindVertexArray");
 	glDeleteVertexArrays =
 		(PFNGLDELETEVERTEXARRAYSPROC)GLRHIGetOpenGLFunction("glDeleteVertexArrays");
-	glGenBuffers = (PFNGLGENBUFFERSPROC)GLRHIGetOpenGLFunction("glGenBuffers");
-	glBindBuffer = (PFNGLBINDBUFFERPROC)GLRHIGetOpenGLFunction("glBindBuffer");
-	glBufferData = (PFNGLBUFFERDATAPROC)GLRHIGetOpenGLFunction("glBufferData");
-	glVertexAttribPointer =
-		(PFNGLVERTEXATTRIBPOINTERPROC)GLRHIGetOpenGLFunction("glVertexAttribPointer");
-	glEnableVertexAttribArray =
-		(PFNGLENABLEVERTEXATTRIBARRAYPROC)GLRHIGetOpenGLFunction("glEnableVertexAttribArray");
+	glBindVertexArray = (PFNGLBINDVERTEXARRAYPROC)GLRHIGetOpenGLFunction("glBindVertexArray");
+
+	glCreateBuffers = (PFNGLCREATEBUFFERSPROC)GLRHIGetOpenGLFunction("glCreateBuffers");
+	glDeleteBuffers = (PFNGLDELETEBUFFERSPROC)GLRHIGetOpenGLFunction("glDeleteBuffers");
+	glNamedBufferStorage =
+		(PFNGLNAMEDBUFFERSTORAGEPROC)GLRHIGetOpenGLFunction("glNamedBufferStorage");
+	glNamedBufferSubData =
+		(PFNGLNAMEDBUFFERSUBDATAPROC)GLRHIGetOpenGLFunction("glNamedBufferSubData");
+	glMapNamedBufferRange =
+		(PFNGLMAPNAMEDBUFFERRANGEPROC)GLRHIGetOpenGLFunction("glMapNamedBufferRange");
+	glUnmapNamedBuffer = (PFNGLUNMAPNAMEDBUFFERPROC)GLRHIGetOpenGLFunction("glUnmapNamedBuffer");
+	glVertexArrayVertexBuffer =
+		(PFNGLVERTEXARRAYVERTEXBUFFERPROC)GLRHIGetOpenGLFunction("glVertexArrayVertexBuffer");
+	glVertexArrayAttribFormat =
+		(PFNGLVERTEXARRAYATTRIBFORMATPROC)GLRHIGetOpenGLFunction("glVertexArrayAttribFormat");
+	glVertexArrayAttribBinding =
+		(PFNGLVERTEXARRAYATTRIBBINDINGPROC)GLRHIGetOpenGLFunction("glVertexArrayAttribBinding");
+	glEnableVertexArrayAttrib =
+		(PFNGLENABLEVERTEXARRAYATTRIBPROC)GLRHIGetOpenGLFunction("glEnableVertexArrayAttrib");
+
+	glUniformMatrix4fv = (PFNGLUNIFORMMATRIX4FVPROC)GLRHIGetOpenGLFunction("glUniformMatrix4fv");
 
 	glCreateShader = (PFNGLCREATESHADERPROC)GLRHIGetOpenGLFunction("glCreateShader");
+	glDeleteShader = (PFNGLDELETESHADERPROC)GLRHIGetOpenGLFunction("glDeleteShader");
 	glShaderSource = (PFNGLSHADERSOURCEPROC)GLRHIGetOpenGLFunction("glShaderSource");
 	glCompileShader = (PFNGLCOMPILESHADERPROC)GLRHIGetOpenGLFunction("glCompileShader");
-	glGetShaderiv = (PFNGLGETSHADERIVPROC)GLRHIGetOpenGLFunction("glGetShaderiv");
 	glAttachShader = (PFNGLATTACHSHADERPROC)GLRHIGetOpenGLFunction("glAttachShader");
-	glDeleteShader = (PFNGLDELETESHADERPROC)GLRHIGetOpenGLFunction("glDeleteShader");
+	glGetShaderiv = (PFNGLGETSHADERIVPROC)GLRHIGetOpenGLFunction("glGetShaderiv");
+	glGetShaderInfoLog = (PFNGLGETSHADERINFOLOGPROC)GLRHIGetOpenGLFunction("glGetShaderInfoLog");
 
 	glCreateProgram = (PFNGLCREATEPROGRAMPROC)GLRHIGetOpenGLFunction("glCreateProgram");
+	glDeleteProgram = (PFNGLDELETEPROGRAMPROC)GLRHIGetOpenGLFunction("glDeleteProgram");
 	glLinkProgram = (PFNGLLINKPROGRAMPROC)GLRHIGetOpenGLFunction("glLinkProgram");
 	glUseProgram = (PFNGLUSEPROGRAMPROC)GLRHIGetOpenGLFunction("glUseProgram");
-	glDeleteProgram = (PFNGLDELETEPROGRAMPROC)GLRHIGetOpenGLFunction("glDeleteProgram");
 }
 
-static void GLRHIGetContextInfo(GLRHIContextInfo* contextInfo)
-{
-	glGetIntegerv(GL_MAJOR_VERSION, &contextInfo->MajorVersion);
-	glGetIntegerv(GL_MINOR_VERSION, &contextInfo->MinorVersion);
-
-	GLint profileMask;
-	glGetIntegerv(GL_CONTEXT_PROFILE_MASK, &profileMask);
-	if(profileMask & GL_CONTEXT_CORE_PROFILE_BIT)
-	{
-		snprintf(contextInfo->Profile, sizeof(contextInfo->Profile), "Core");
-	}
-	else if(profileMask & GL_CONTEXT_COMPATIBILITY_PROFILE_BIT)
-	{
-		snprintf(contextInfo->Profile, sizeof(contextInfo->Profile), "Compatibility");
-	}
-
-	GLint flagsMask;
-	glGetIntegerv(GL_CONTEXT_FLAGS, &flagsMask);
-	if(flagsMask & GL_CONTEXT_FLAG_FORWARD_COMPATIBLE_BIT)
-	{
-		contextInfo->IsForwardCompatible = true;
-	}
-}
-
-bool RHIInit(void* windowHandle, uint16 windowWidth, uint16 windowHeight)
+bool GLRHIInit(const GLRHIContextConfig& contextConfig, void* windowHandle, uint16 windowWidth,
+			   uint16 windowHeight)
 {
 #if AG_PLATFORM_WINDOWS
 	PIXELFORMATDESCRIPTOR desiredPixelFormat = {};
@@ -139,27 +141,24 @@ bool RHIInit(void* windowHandle, uint16 windowWidth, uint16 windowHeight)
 	desiredPixelFormat.iPixelType = PFD_TYPE_RGBA;
 	desiredPixelFormat.cColorBits = 24;
 	desiredPixelFormat.cAlphaBits = 8;
-	desiredPixelFormat.cDepthBits = 24;
-	desiredPixelFormat.cStencilBits = 8;
-	desiredPixelFormat.iLayerType = PFD_MAIN_PLANE;
 
-	GLRHIState.WindowHandle = (HWND)windowHandle;
-	GLRHIState.WindowDeviceContext = GetDC(GLRHIState.WindowHandle);
+	GLRHIState.Context.WindowHandle = (HWND)windowHandle;
+	GLRHIState.Context.WindowDeviceContext = GetDC(GLRHIState.Context.WindowHandle);
 
-	int supportedPixelFormatIndex =
-		ChoosePixelFormat(GLRHIState.WindowDeviceContext, &desiredPixelFormat);
+	int32 supportedPixelFormatIndex =
+		ChoosePixelFormat(GLRHIState.Context.WindowDeviceContext, &desiredPixelFormat);
 	PIXELFORMATDESCRIPTOR supportedPixelFormat = {};
-	DescribePixelFormat(GLRHIState.WindowDeviceContext, supportedPixelFormatIndex,
+	DescribePixelFormat(GLRHIState.Context.WindowDeviceContext, supportedPixelFormatIndex,
 						sizeof(supportedPixelFormat), &supportedPixelFormat);
 
-	if(!SetPixelFormat(GLRHIState.WindowDeviceContext, supportedPixelFormatIndex,
+	if(!SetPixelFormat(GLRHIState.Context.WindowDeviceContext, supportedPixelFormatIndex,
 					   &desiredPixelFormat))
 	{
 		return (false);
 	}
 
-	HGLRC dummyContext = wglCreateContext(GLRHIState.WindowDeviceContext);
-	if(!wglMakeCurrent(GLRHIState.WindowDeviceContext, dummyContext))
+	HGLRC dummyContext = wglCreateContext(GLRHIState.Context.WindowDeviceContext);
+	if(!wglMakeCurrent(GLRHIState.Context.WindowDeviceContext, dummyContext))
 	{
 		return (false);
 	}
@@ -167,93 +166,323 @@ bool RHIInit(void* windowHandle, uint16 windowWidth, uint16 windowHeight)
 	PFNWGLCREATECONTEXTATTRIBSARBPROC wglCreateContextAttribsARB =
 		(PFNWGLCREATECONTEXTATTRIBSARBPROC)GLRHIGetOpenGLFunction("wglCreateContextAttribsARB");
 
-	wglMakeCurrent(GLRHIState.WindowDeviceContext, nullptr);
+	wglMakeCurrent(GLRHIState.Context.WindowDeviceContext, nullptr);
 	wglDeleteContext(dummyContext);
 
-	const int contextAttributes[] = {WGL_CONTEXT_MAJOR_VERSION_ARB,
-									 4,
-									 WGL_CONTEXT_MINOR_VERSION_ARB,
-									 5,
-									 WGL_CONTEXT_PROFILE_MASK_ARB,
-									 WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
-									 WGL_CONTEXT_FLAGS_ARB,
-									 WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB,
-									 0};
+	int32 contextFlags = 0;
+	if(contextConfig.Flags & GLRHI_FLAGS_FORWARD_COMPATIBLE)
+	{
+		contextFlags |= WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB;
+	}
+	if(contextConfig.Flags & GLRHI_FLAGS_DEBUG)
+	{
+		contextFlags |= WGL_CONTEXT_DEBUG_BIT_ARB;
+	}
 
-	GLRHIState.Context =
-		wglCreateContextAttribsARB(GLRHIState.WindowDeviceContext, nullptr, contextAttributes);
+	// clang-format off
+	const int32 contextAttributes[] =
+	{
+		WGL_CONTEXT_MAJOR_VERSION_ARB, contextConfig.MajorVersion,
+		WGL_CONTEXT_MINOR_VERSION_ARB, contextConfig.MinorVersion,
+		WGL_CONTEXT_PROFILE_MASK_ARB, (contextConfig.Profile == GLRHI_PROFILE_CORE) ? WGL_CONTEXT_CORE_PROFILE_BIT_ARB : WGL_CONTEXT_COMPATIBILITY_PROFILE_BIT_ARB,
+		WGL_CONTEXT_FLAGS_ARB, contextFlags,
+		0
+	};
+	// clang-format on
 
-	if(!wglMakeCurrent(GLRHIState.WindowDeviceContext, GLRHIState.Context))
+	GLRHIState.Context.Context = wglCreateContextAttribsARB(GLRHIState.Context.WindowDeviceContext,
+															nullptr, contextAttributes);
+
+	if(!wglMakeCurrent(GLRHIState.Context.WindowDeviceContext, GLRHIState.Context.Context))
 	{
 		return (false);
 	}
 
-	GLRHILoadFunctions();
-	RHISetViewport(windowWidth, windowHeight);
+	PFNWGLSWAPINTERVALEXTPROC wglSwapIntervalEXT =
+		(PFNWGLSWAPINTERVALEXTPROC)GLRHIGetOpenGLFunction("wglSwapIntervalEXT");
 
-	GLRHIGetContextInfo(&GLRHIState.ContextInfo);
-	AG_LOG_DEBUG("RHI: Created an OpenGL context (%u.%u, %s Profile%s).",
-				 GLRHIState.ContextInfo.MajorVersion, GLRHIState.ContextInfo.MinorVersion,
-				 GLRHIState.ContextInfo.Profile,
-				 (GLRHIState.ContextInfo.IsForwardCompatible) ? ", Forward Compatible" : "");
+	if(wglSwapIntervalEXT && ((contextConfig.Flags & GLRHI_FLAGS_VSYNC) != 0))
+	{
+		wglSwapIntervalEXT(1);
+	}
+	else if(wglSwapIntervalEXT)
+	{
+		wglSwapIntervalEXT(0);
+	}
 
-	return (true);
+	GLRHIResize(windowWidth, windowHeight);
 #else
-	(void)windowHandle, (void)windowWidth, (void)windowHeight;
+	(void)contextConfig;
+	(void)windowHandle;
+	(void)windowWidth;
+	(void)windowHeight;
 	return (false);
 #endif
+	GLRHILoadFunctions();
+
+	GLint majorVersion = 0, minorVersion = 0;
+	glGetIntegerv(GL_MAJOR_VERSION, &majorVersion);
+	glGetIntegerv(GL_MINOR_VERSION, &minorVersion);
+
+	GLint profileMask = 0;
+	glGetIntegerv(GL_CONTEXT_PROFILE_MASK, &profileMask);
+	const char* profileUsed = "";
+	if(profileMask & GL_CONTEXT_CORE_PROFILE_BIT)
+	{
+		profileUsed = "Core";
+	}
+	else if(profileMask & GL_CONTEXT_COMPATIBILITY_PROFILE_BIT)
+	{
+		profileUsed = "Compatibility";
+	}
+
+	GLint flagsMask = 0;
+	glGetIntegerv(GL_CONTEXT_FLAGS, &flagsMask);
+	bool IsForwardCompatible = false;
+	bool IsDebug = false;
+	if(flagsMask & GL_CONTEXT_FLAG_FORWARD_COMPATIBLE_BIT)
+	{
+		IsForwardCompatible = true;
+	}
+	if(flagsMask & GL_CONTEXT_FLAG_DEBUG_BIT)
+	{
+		IsDebug = true;
+	}
+
+	AG_LOG_DEBUG("GLRHI: Created an OpenGL context (%d.%d, %s Profile%s%s).", majorVersion,
+				 minorVersion, profileUsed, (IsForwardCompatible) ? ", Forward Compatible" : "",
+				 (IsDebug) ? ", Debug" : "");
+
+	return (true);
 }
 
-bool RHIShutdown()
+bool GLRHIShutdown()
 {
 #if AG_PLATFORM_WINDOWS
-	if(!wglMakeCurrent(GLRHIState.WindowDeviceContext, nullptr) ||
-	   !wglDeleteContext(GLRHIState.Context))
+	if(!wglMakeCurrent(GLRHIState.Context.WindowDeviceContext, nullptr) ||
+	   !wglDeleteContext(GLRHIState.Context.Context))
 	{
 		return (false);
 	}
 
-	GLRHIState.WindowHandle = nullptr;
-	GLRHIState.WindowDeviceContext = nullptr;
-
-	return (true);
+	GLRHIState.Context.Context = nullptr;
 #else
 	return (false);
 #endif
+
+	return (true);
 }
 
-void RHISetViewport(uint16 windowWidth, uint16 windowHeight)
+void GLRHIResize(uint16 windowWidth, uint16 windowHeight)
 {
 	glViewport(0, 0, windowWidth, windowHeight);
 }
 
-void RHISubmit(const RHICommandList* commandList)
+void GLRHIClear(real32 r, real32 g, real32 b, real32 a)
 {
-	for(usize i = 0; i < commandList->Count; i++)
+	const real32 clearColor[4] = { r, g, b, a };
+	glClearBufferfv(GL_COLOR, 0, clearColor);
+}
+
+void GLRHIPresent()
+{
+#if AG_PLATFORM_WINDOWS
+	SwapBuffers(GLRHIState.Context.WindowDeviceContext);
+#endif
+}
+
+GLRHIVertexArray GLRHICreateVertexArray(const GLRHIVertexArrayDescription& description)
+{
+	GLuint vertexArray = 0;
+	glCreateVertexArrays(1, &vertexArray);
+
+	if(vertexArray == 0)
 	{
-		switch(commandList->Commands[i].Type)
+		return (0);
+	}
+
+	for(usize i = 0; i < description.BindingCount; i++)
+	{
+		const GLRHIVertexBufferBinding& binding = description.Bindings[i];
+		glVertexArrayVertexBuffer(vertexArray, binding.Binding, binding.Buffer, binding.Offset,
+								  binding.Stride);
+	};
+
+	for(usize i = 0; i < description.AttributeCount; i++)
+	{
+		const GLRHIVertexAttribute& attribute = description.Attributes[i];
+
+		GLenum type = GL_FLOAT;
+		switch(attribute.Type)
 		{
-			case RHICOMMANDTYPE_CLEAR:
+			case GLRHI_VERTEX_ATTRIBUTE_TYPE_FLOAT:
 			{
-				const real32 clearColor[4] = {
-					commandList->Commands[i].Clear.Red, commandList->Commands[i].Clear.Green,
-					commandList->Commands[i].Clear.Blue, commandList->Commands[i].Clear.Alpha};
-				glClearBufferfv(GL_COLOR, 0, clearColor);
-
-				break;
-			}
-
-			default:
-			{
+				type = GL_FLOAT;
 				break;
 			}
 		}
+
+		glVertexArrayAttribFormat(vertexArray, attribute.Location, attribute.ComponentCount, type,
+								  (attribute.IsNormalized) ? GL_TRUE : GL_FALSE, attribute.Offset);
+		glVertexArrayAttribBinding(vertexArray, attribute.Location, attribute.Binding);
+		glEnableVertexArrayAttrib(vertexArray, attribute.Location);
+	}
+
+	return (vertexArray);
+}
+
+void GLRHIBindVertexArray(GLRHIVertexArray vertexArray)
+{
+	glBindVertexArray(vertexArray);
+}
+
+void GLRHIDeleteVertexArray(GLRHIVertexArray& vertexArray)
+{
+	if(vertexArray != 0)
+	{
+		glDeleteVertexArrays(1, &vertexArray);
+		vertexArray = 0;
 	}
 }
 
-void RHIPresent()
+GLRHIBuffer GLRHICreateBuffer(const GLRHIBufferDescription& description)
 {
-#if AG_PLATFORM_WINDOWS
-	SwapBuffers(GLRHIState.WindowDeviceContext);
-#endif
+	if(description.Size == 0)
+	{
+		return (0);
+	}
+
+	GLuint buffer = 0;
+	glCreateBuffers(1, &buffer);
+
+	if(buffer == 0)
+	{
+		return (0);
+	}
+
+	GLbitfield flags = 0;
+
+	switch(description.Usage)
+	{
+		case GLRHI_BUFFER_USAGE_IMMUTABLE:
+		{
+			break;
+		}
+
+		case GLRHI_BUFFER_USAGE_MUTABLE:
+		{
+			flags |= GL_DYNAMIC_STORAGE_BIT;
+			break;
+		}
+	}
+
+	glNamedBufferStorage(buffer, description.Size, description.InitialData, flags);
+
+	return (buffer);
+}
+
+void GLRHIUpdateBuffer(GLRHIBuffer buffer, uint32 offset, usize size, const void* data)
+{
+	glNamedBufferSubData(buffer, offset, size, data);
+}
+
+void GLRHIDeleteBuffer(GLRHIBuffer& buffer)
+{
+	if(buffer != 0)
+	{
+		glDeleteBuffers(1, &buffer);
+		buffer = 0;
+	}
+}
+
+GLRHIShaderProgram GLRHICreateShaderProgram(const GLRHIShaderProgramDescription& description)
+{
+	GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
+	glShaderSource(vertexShader, 1, &description.VertexShaderSource, nullptr);
+	glCompileShader(vertexShader);
+
+	GLint compileStatus = 0;
+	glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &compileStatus);
+	if(!compileStatus)
+	{
+		char infoLog[512];
+		glGetShaderInfoLog(vertexShader, sizeof(infoLog), nullptr, infoLog);
+		AG_LOG_WARNING("GLRHI: Vertex shader compilation failed: %s.", infoLog);
+
+		glDeleteShader(vertexShader);
+
+		return (0);
+	}
+
+	GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+	glShaderSource(fragmentShader, 1, &description.FragmentShaderSource, nullptr);
+	glCompileShader(fragmentShader);
+
+	glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &compileStatus);
+	if(!compileStatus)
+	{
+		char infoLog[512];
+		glGetShaderInfoLog(fragmentShader, sizeof(infoLog), nullptr, infoLog);
+		AG_LOG_WARNING("GLRHI: Fragment shader compilation failed: %s.", infoLog);
+
+		glDeleteShader(vertexShader);
+		glDeleteShader(fragmentShader);
+
+		return (0);
+	}
+
+	GLuint shaderProgram = glCreateProgram();
+	if(shaderProgram == 0)
+	{
+		glDeleteShader(vertexShader);
+		glDeleteShader(fragmentShader);
+
+		return (0);
+	}
+
+	glAttachShader(shaderProgram, vertexShader);
+	glAttachShader(shaderProgram, fragmentShader);
+	glLinkProgram(shaderProgram);
+
+	glDeleteShader(vertexShader);
+	glDeleteShader(fragmentShader);
+
+	return (shaderProgram);
+}
+
+void GLRHIBindShaderProgram(GLRHIShaderProgram shaderProgram)
+{
+	glUseProgram(shaderProgram);
+}
+
+void GLRHIDeleteShaderProgram(GLRHIShaderProgram& shaderProgram)
+{
+	if(shaderProgram != 0)
+	{
+		glDeleteProgram(shaderProgram);
+		shaderProgram = 0;
+	}
+}
+
+void GLRHIDraw(GLRHIPrimitive primitive, uint32 firstVertex, uint32 vertexCount)
+{
+	switch(primitive)
+	{
+		case GLRHI_PRIMITIVE_POINT:
+		{
+			glPointSize(40.0f);
+			glDrawArrays(GL_POINTS, firstVertex, vertexCount);
+			break;
+		}
+		case GLRHI_PRIMITIVE_LINE:
+		{
+			glDrawArrays(GL_LINES, firstVertex, vertexCount);
+			break;
+		}
+		case GLRHI_PRIMITIVE_TRIANGLE:
+		{
+			glDrawArrays(GL_TRIANGLES, firstVertex, vertexCount);
+			break;
+		}
+	}
 }

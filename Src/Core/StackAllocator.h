@@ -17,8 +17,8 @@ struct StackAllocator
 
 enum StackAllocatorHeap
 {
-	STACKALLOCATORHEAP_LOWER,
-	STACKALLOCATORHEAP_UPPER
+	STACK_ALLOCATOR_HEAP_LOWER,
+	STACK_ALLOCATOR_HEAP_UPPER
 };
 
 struct StackAllocatorFrame
@@ -72,7 +72,7 @@ inline void* StackAllocatorAllocate(StackAllocator* allocator, StackAllocatorHea
 	usize upper = (usize)allocator->UpperHeap;
 
 	void* memory;
-	if(heap == STACKALLOCATORHEAP_UPPER)
+	if(heap == STACK_ALLOCATOR_HEAP_UPPER)
 	{
 		if(size > upper - lower)
 		{
@@ -132,8 +132,8 @@ inline usize StackAllocatorGetUsedMemory(StackAllocator* allocator)
 inline usize StackAllocatorGetHeapUsedMemory(StackAllocator* allocator, StackAllocatorHeap heap)
 {
 	AG_ASSERT(allocator);
-	return ((heap == STACKALLOCATORHEAP_UPPER) ? (usize)(allocator->Cap - allocator->UpperHeap)
-											   : (usize)(allocator->LowerHeap - allocator->Base));
+	return ((heap == STACK_ALLOCATOR_HEAP_UPPER) ? (usize)(allocator->Cap - allocator->UpperHeap)
+												 : (usize)(allocator->LowerHeap - allocator->Base));
 }
 
 inline StackAllocatorFrame StackAllocatorGetFrame(StackAllocator* allocator,
@@ -143,7 +143,7 @@ inline StackAllocatorFrame StackAllocatorGetFrame(StackAllocator* allocator,
 
 	StackAllocatorFrame frame;
 	frame.Heap = heap;
-	frame.Mark = (heap == STACKALLOCATORHEAP_UPPER) ? allocator->UpperHeap : allocator->LowerHeap;
+	frame.Mark = (heap == STACK_ALLOCATOR_HEAP_UPPER) ? allocator->UpperHeap : allocator->LowerHeap;
 
 	return (frame);
 }
@@ -154,7 +154,7 @@ inline void StackAllocatorReleaseFrame(StackAllocator* allocator, StackAllocator
 
 	// NOTE(saeb): Frames must be released newest first; releasing an older frame and then a newer
 	// one would move the heap back over memory that was already given back.
-	if(frame.Heap == STACKALLOCATORHEAP_UPPER)
+	if(frame.Heap == STACK_ALLOCATOR_HEAP_UPPER)
 	{
 		AG_ASSERT(frame.Mark >= allocator->UpperHeap && frame.Mark <= allocator->Cap);
 		allocator->UpperHeap = frame.Mark;
