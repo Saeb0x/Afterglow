@@ -181,7 +181,8 @@ void RendererBegin()
 
 	GLRHIUniformDescription uniformDescription = {};
 	uniformDescription.Location = 2;
-	GLRHISetUniformMat4(RendererState.ShaderProgram, uniformDescription, RendererState.ViewProjectionMatrix);
+	GLRHISetUniformMat4(RendererState.ShaderProgram, uniformDescription,
+						RendererState.ViewProjectionMatrix);
 
 	RendererState.VertexCount = 0;
 	RendererState.CommandCount = 0;
@@ -224,4 +225,25 @@ void RendererDrawTriangle(const glm::vec2& a, const glm::vec2& b, const glm::vec
 {
 	const RendererVertex vertices[] = { { a, color }, { b, color }, { c, color } };
 	RendererSubmit(GLRHI_PRIMITIVE_TRIANGLE, vertices, 3);
+}
+
+void RendererDrawQuad(const glm::vec2& position, const glm::vec2& size, const glm::vec4& color)
+{
+	const glm::vec2 topLeft = position;
+	const glm::vec2 topRight = position + glm::vec2(size.x, 0.0f);
+	const glm::vec2 bottomLeft = position + glm::vec2(0.0f, size.y);
+	const glm::vec2 bottomRight = position + size;
+
+	// clang-format off
+	const RendererVertex vertices[] = {
+		{ topLeft, color },
+		{ topRight, color },
+		{ bottomLeft, color },
+		{ topRight, color },
+		{ bottomRight, color },
+		{ bottomLeft, color }
+	};
+	// clang-format on
+
+	RendererSubmit(GLRHI_PRIMITIVE_TRIANGLE, vertices, 6);
 }
