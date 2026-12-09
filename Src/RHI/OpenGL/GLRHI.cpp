@@ -31,6 +31,10 @@ static struct
 	GLRHIContext Context;
 } GLRHIState;
 
+#if AG_PLATFORM_WINDOWS
+PFNWGLSWAPINTERVALEXTPROC wglSwapIntervalEXT = nullptr;
+#endif
+
 PFNGLCLEARBUFFERFVPROC glClearBufferfv = nullptr;
 
 PFNGLCREATEVERTEXARRAYSPROC glCreateVertexArrays = nullptr;
@@ -204,17 +208,9 @@ bool GLRHIInit(const GLRHIContextConfig& contextConfig, void* windowHandle, uint
 		return (false);
 	}
 
-	PFNWGLSWAPINTERVALEXTPROC wglSwapIntervalEXT =
-		(PFNWGLSWAPINTERVALEXTPROC)GLRHIGetOpenGLFunction("wglSwapIntervalEXT");
+	wglSwapIntervalEXT = (PFNWGLSWAPINTERVALEXTPROC)GLRHIGetOpenGLFunction("wglSwapIntervalEXT");
 
-	if(wglSwapIntervalEXT && ((contextConfig.Flags & GLRHI_FLAGS_VSYNC) != 0))
-	{
-		wglSwapIntervalEXT(1);
-	}
-	else if(wglSwapIntervalEXT)
-	{
-		wglSwapIntervalEXT(0);
-	}
+	GLRHISetVSync((contextConfig.Flags & GLRHI_FLAGS_VSYNC) != 0);
 
 	GLRHIState.Context.Viewport.Width = windowWidth;
 	GLRHIState.Context.Viewport.Height = windowHeight;
@@ -303,6 +299,22 @@ void GLRHIPresent()
 {
 #if AG_PLATFORM_WINDOWS
 	SwapBuffers(GLRHIState.Context.WindowDeviceContext);
+#endif
+}
+
+void GLRHISetVSync(bool enable)
+{
+#if AG_PLATFORM_WINDOWS
+	if(wglSwapIntervalEXT && enable)
+	{
+		wglSwapIntervalEXT(1);
+	}
+	else if(wglSwapIntervalEXT)
+	{
+		wglSwapIntervalEXT(0);
+	}
+#else
+	(void)enable;
 #endif
 }
 
