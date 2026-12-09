@@ -177,12 +177,17 @@ bool RendererShutdown()
 
 void RendererBegin()
 {
-	RendererState.ViewProjectionMatrix = glm::ortho(0.0f, 1280.0f, 720.0f, 0.0f);
+	GLRHIViewport viewport = {};
+	GLRHIGetViewport(&viewport);
+	RendererState.ViewProjectionMatrix =
+		glm::ortho(0.0f, (real32)viewport.Width, (real32)viewport.Height, 0.0f);
 
 	GLRHIUniformDescription uniformDescription = {};
+	uniformDescription.ShaderProgram = RendererState.ShaderProgram;
 	uniformDescription.Location = 2;
-	GLRHISetUniformMat4(RendererState.ShaderProgram, uniformDescription,
-						RendererState.ViewProjectionMatrix);
+	uniformDescription.Type = GLRHI_UNIFORM_TYPE_MAT4;
+	uniformDescription.Data.Matrix4 = RendererState.ViewProjectionMatrix;
+	GLRHISetUniform(uniformDescription);
 
 	RendererState.VertexCount = 0;
 	RendererState.CommandCount = 0;

@@ -26,6 +26,12 @@ struct GLRHIContextConfig
 	GLRHIFlags Flags;
 };
 
+struct GLRHIViewport
+{
+	uint16 Width;
+	uint16 Height;
+};
+
 typedef uint32 GLRHIVertexArray;
 typedef uint32 GLRHIBuffer;
 typedef uint32 GLRHIShaderProgram;
@@ -94,15 +100,31 @@ enum GLRHIPrimitive
 	GLRHI_PRIMITIVE_TRIANGLE
 };
 
+enum GLRHIUniformType
+{
+	GLRHI_UNIFORM_TYPE_MAT4,
+	GLRHI_UNIFORM_TYPE_FLOAT
+};
+
 struct GLRHIUniformDescription
 {
+	GLRHIShaderProgram ShaderProgram;
 	uint8 Location;
+
+	GLRHIUniformType Type;
+
+	union
+	{
+		glm::mat4 Matrix4;
+		float Float;
+	} Data;
 };
 
 bool GLRHIInit(const GLRHIContextConfig& contextConfig, void* windowHandle, uint16 windowWidth,
 			   uint16 windowHeight);
 bool GLRHIShutdown();
 void GLRHIResize(uint16 windowWidth, uint16 windowHeight);
+void GLRHIGetViewport(GLRHIViewport* viewport);
 void GLRHIClear(real32 r, real32 g, real32 b, real32 a);
 void GLRHIPresent();
 
@@ -118,8 +140,7 @@ GLRHIShaderProgram GLRHICreateShaderProgram(const GLRHIShaderProgramDescription&
 void GLRHIBindShaderProgram(GLRHIShaderProgram shaderProgram);
 void GLRHIDeleteShaderProgram(GLRHIShaderProgram& shaderProgram);
 
-void GLRHISetUniformMat4(GLRHIShaderProgram shaderProgram,
-						 const GLRHIUniformDescription& description, const glm::mat4& matrix);
+void GLRHISetUniform(const GLRHIUniformDescription& description);
 
 void GLRHIDraw(GLRHIPrimitive primitive, uint32 firstVertex, uint32 vertexCount);
 

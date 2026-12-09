@@ -23,6 +23,7 @@ struct GLRHIContext
 	HDC WindowDeviceContext;
 	HGLRC Context;
 #endif
+	GLRHIViewport Viewport;
 };
 
 static struct
@@ -48,6 +49,7 @@ PFNGLVERTEXARRAYATTRIBBINDINGPROC glVertexArrayAttribBinding = nullptr;
 PFNGLENABLEVERTEXARRAYATTRIBPROC glEnableVertexArrayAttrib = nullptr;
 
 PFNGLPROGRAMUNIFORMMATRIX4FVPROC glProgramUniformMatrix4fv = nullptr;
+PFNGLPROGRAMUNIFORM1FPROC glProgramUniform1f = nullptr;
 
 PFNGLCREATESHADERPROC glCreateShader = nullptr;
 PFNGLDELETESHADERPROC glDeleteShader = nullptr;
@@ -118,6 +120,7 @@ static void GLRHILoadFunctions()
 
 	glProgramUniformMatrix4fv =
 		(PFNGLPROGRAMUNIFORMMATRIX4FVPROC)GLRHIGetOpenGLFunction("glProgramUniformMatrix4fv");
+	glProgramUniform1f = (PFNGLPROGRAMUNIFORM1FPROC)GLRHIGetOpenGLFunction("glProgramUniform1f");
 
 	glCreateShader = (PFNGLCREATESHADERPROC)GLRHIGetOpenGLFunction("glCreateShader");
 	glDeleteShader = (PFNGLDELETESHADERPROC)GLRHIGetOpenGLFunction("glDeleteShader");
@@ -213,7 +216,9 @@ bool GLRHIInit(const GLRHIContextConfig& contextConfig, void* windowHandle, uint
 		wglSwapIntervalEXT(0);
 	}
 
-	GLRHIResize(windowWidth, windowHeight);
+	GLRHIState.Context.Viewport.Width = windowWidth;
+	GLRHIState.Context.Viewport.Height = windowHeight;
+	GLRHIResize(GLRHIState.Context.Viewport.Width, GLRHIState.Context.Viewport.Height);
 #else
 	(void)contextConfig;
 	(void)windowHandle;
@@ -278,7 +283,14 @@ bool GLRHIShutdown()
 
 void GLRHIResize(uint16 windowWidth, uint16 windowHeight)
 {
-	glViewport(0, 0, windowWidth, windowHeight);
+	GLRHIState.Context.Viewport.Width = windowWidth;
+	GLRHIState.Context.Viewport.Height = windowHeight;
+	glViewport(0, 0, GLRHIState.Context.Viewport.Width, GLRHIState.Context.Viewport.Height);
+}
+
+void GLRHIGetViewport(GLRHIViewport* viewport)
+{
+	*viewport = GLRHIState.Context.Viewport;
 }
 
 void GLRHIClear(real32 r, real32 g, real32 b, real32 a)
@@ -467,11 +479,24 @@ void GLRHIDeleteShaderProgram(GLRHIShaderProgram& shaderProgram)
 	}
 }
 
-void GLRHISetUniformMat4(GLRHIShaderProgram shaderProgram,
-						 const GLRHIUniformDescription& description, const glm::mat4& matrix)
+void GLRHISetUniform(const GLRHIUniformDescription& description)
 {
-	glProgramUniformMatrix4fv(shaderProgram, description.Location, 1, GL_FALSE,
-							  glm::value_ptr(matrix));
+	switch(description.Type)
+	{
+		case GLRHI_UNIFORM_TYPE_MAT4:
+		{
+			glProgramUniformMatrix4fv(description.ShaderProgram, description.Location, 1, GL_FALSE,
+									  glm::value_ptr(description.Data.Matrix4));
+
+			break;
+		};
+		case GLRHI_UNIFORM_TYPE_FLOAT:
+		{
+			glProgramUniform1f(description.ShaderProgram, description.Location,
+							   description.Data.Float);
+			break;
+		};
+	}
 }
 
 void GLRHIDraw(GLRHIPrimitive primitive, uint32 firstVertex, uint32 vertexCount)
