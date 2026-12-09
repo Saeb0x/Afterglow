@@ -8,6 +8,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
+#include <math.h>
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
@@ -290,52 +291,79 @@ void PlatformCreateResources(const PlatformConfig& config)
 	QueryPerformanceFrequency(&Win32Platform.PerformanceCounterFrequency);
 }
 
+static void Win32ProcessMessages()
+{
+	MSG message;
+	while(PeekMessageA(&message, nullptr, 0, 0, PM_REMOVE))
+	{
+		if(message.message == WM_QUIT)
+		{
+			Win32Platform.Running = false;
+		}
+
+		TranslateMessage(&message);
+		DispatchMessageA(&message);
+	}
+}
+
 void PlatformLoop()
 {
 	Win32Platform.Running = true;
 
-	LARGE_INTEGER beginTimestampCounter;
-	QueryPerformanceCounter(&beginTimestampCounter);
-	uint64 beginCyclesCounter = __rdtsc();
+	const real64 fixedDeltaTime = 1.0 / 120.0;
+	const real64 maxFrameTime = 0.25;
+	real64 accumulator = 0.0;
+
+	LARGE_INTEGER previousPerformanceCounter = {};
+	uint64 previousCyclesCounter = 0;
+	bool timingInitialized = false;
+
 	while(Win32Platform.Running)
 	{
-		MSG message;
-		while(PeekMessageA(&message, nullptr, 0, 0, PM_REMOVE))
-		{
-			if(message.message == WM_QUIT)
-			{
-				Win32Platform.Running = false;
-			}
-
-			TranslateMessage(&message);
-			DispatchMessageA(&message);
-		}
-
+		Win32ProcessMessages();
 		if(!Win32Platform.Running)
 		{
 			break;
 		}
 
-		AppUpdate();
+		LARGE_INTEGER currentPerformanceCounter;
+		QueryPerformanceCounter(&currentPerformanceCounter);
+
+		uint64 currentCyclesCounter = __rdtsc();
+		real64 elapsedTime = 0.0;
+		uint64 elapsedCycles = 0;
+
+		if(timingInitialized)
+		{
+			elapsedTime =
+				(real64)(currentPerformanceCounter.QuadPart - previousPerformanceCounter.QuadPart) /
+				(real64)Win32Platform.PerformanceCounterFrequency.QuadPart;
+			elapsedCycles = currentCyclesCounter - previousCyclesCounter;
+		}
+		else
+		{
+			timingInitialized = true;
+		}
+
+		previousPerformanceCounter = currentPerformanceCounter;
+		previousCyclesCounter = currentCyclesCounter;
+
+		real64 fps = elapsedTime > 0.0 ? 1.0 / elapsedTime : 0.0;
+
+		AG_LOG_DEBUG("Frame elapsed time: %.3fms. Frame elapsed cycles: %.3fm. FPS: %.3f.",
+					 elapsedTime * 1000.0, elapsedCycles / (1000.0 * 1000.0), fps);
+
+		elapsedTime = fmin(elapsedTime, maxFrameTime);
+		accumulator += elapsedTime;
+
+		while(accumulator >= fixedDeltaTime)
+		{
+			AppUpdate((real32)fixedDeltaTime);
+			accumulator -= fixedDeltaTime;
+		}
 
 		GLRHIClear(0.25f, 0.2f, 0.2f, 1.0f);
 		AppRender();
 		GLRHIPresent();
-
-		uint64 endCyclesCounter = __rdtsc();
-		LARGE_INTEGER endTimestampCounter;
-		QueryPerformanceCounter(&endTimestampCounter);
-
-		real64 cyclesPerFrame = (endCyclesCounter - beginCyclesCounter) / (1000.0 * 1000.0);
-		int64 countsPerFrame = endTimestampCounter.QuadPart - beginTimestampCounter.QuadPart;
-		int64 performanceCounterFrequency = Win32Platform.PerformanceCounterFrequency.QuadPart;
-		real64 frameTimeMs =
-			(1000.0 * (real64)countsPerFrame) / (real64)performanceCounterFrequency;
-		real64 fps = (real64)performanceCounterFrequency / (real64)countsPerFrame;
-		AG_LOG_DEBUG("Frame Time: %.2fms. Frame cycles: %.2fm, FPS: %.2f", frameTimeMs,
-					 cyclesPerFrame, fps);
-
-		beginCyclesCounter = endCyclesCounter;
-		beginTimestampCounter = endTimestampCounter;
 	}
 }

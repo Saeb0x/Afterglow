@@ -24,6 +24,7 @@ struct GLRHIContext
 	HGLRC Context;
 #endif
 	GLRHIViewport Viewport;
+	bool IsVSyncOn;
 };
 
 static struct
@@ -305,17 +306,24 @@ void GLRHIPresent()
 void GLRHISetVSync(bool enable)
 {
 #if AG_PLATFORM_WINDOWS
-	if(wglSwapIntervalEXT && enable)
+	if(wglSwapIntervalEXT && enable && !GLRHIState.Context.IsVSyncOn)
 	{
+		GLRHIState.Context.IsVSyncOn = true;
 		wglSwapIntervalEXT(1);
 	}
 	else if(wglSwapIntervalEXT)
 	{
+		GLRHIState.Context.IsVSyncOn = false;
 		wglSwapIntervalEXT(0);
 	}
 #else
 	(void)enable;
 #endif
+}
+
+bool GLRHIGetVSync()
+{
+	return (GLRHIState.Context.IsVSyncOn);
 }
 
 GLRHIVertexArray GLRHICreateVertexArray(const GLRHIVertexArrayDescription& description)

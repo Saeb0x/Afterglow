@@ -128,6 +128,7 @@ void GLRHIGetViewport(GLRHIViewport* viewport);
 void GLRHIClear(real32 r, real32 g, real32 b, real32 a);
 void GLRHIPresent();
 void GLRHISetVSync(bool enable);
+bool GLRHIGetVSync();
 
 GLRHIVertexArray GLRHICreateVertexArray(const GLRHIVertexArrayDescription& description);
 void GLRHIBindVertexArray(GLRHIVertexArray vertexArray);
