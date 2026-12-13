@@ -1,280 +1,287 @@
-#include "Platform/Platform.h"
-
-#include "Core/Log.h"
-#include "Core/Assert.h"
-#include "RHI/OpenGL/GLRHI.h"
-#include "App/App.h"
-
-#include <stdarg.h>
-#include <stdio.h>
-#include <string.h>
-#include <math.h>
+#include "Afterglow.h"
 
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <gl/GL.h>
+#include "GL/wglext.h"
+#include "GL/glext.h"
 
-struct Win32Console
-{
-	HANDLE Handle;
-	char Title[64];
-	uint16 Width;
-	uint16 Height;
-};
+#include "GLM/ext/matrix_float4x4.hpp"
+#include "GLM/ext/matrix_transform.hpp"
+#include "GLM/gtc/type_ptr.hpp"
 
-struct Win32Window
-{
-	HINSTANCE Instance;
-	const char* ClassName = "AfterglowWindowClass";
-	HWND Handle;
-	char Title[64];
-	uint16 Width;
-	uint16 Height;
-};
+PFNGLCLEARBUFFERFVPROC glClearBufferfv;
+PFNGLCLEARBUFFERFIPROC glClearBufferfi;
+
+PFNGLCREATEVERTEXARRAYSPROC glCreateVertexArrays;
+PFNGLBINDVERTEXARRAYPROC glBindVertexArray;
+PFNGLDELETEVERTEXARRAYSPROC glDeleteVertexArrays;
+
+PFNGLCREATEBUFFERSPROC glCreateBuffers;
+PFNGLDELETEBUFFERSPROC glDeleteBuffers;
+PFNGLNAMEDBUFFERSTORAGEPROC glNamedBufferStorage;
+PFNGLNAMEDBUFFERSUBDATAPROC glNamedBufferSubData;
+PFNGLVERTEXARRAYVERTEXBUFFERPROC glVertexArrayVertexBuffer;
+PFNGLVERTEXARRAYATTRIBFORMATPROC glVertexArrayAttribFormat;
+PFNGLVERTEXARRAYATTRIBBINDINGPROC glVertexArrayAttribBinding;
+PFNGLENABLEVERTEXARRAYATTRIBPROC glEnableVertexArrayAttrib;
+
+PFNGLCREATESHADERPROC glCreateShader;
+PFNGLSHADERSOURCEPROC glShaderSource;
+PFNGLCOMPILESHADERPROC glCompileShader;
+PFNGLGETSHADERIVPROC glGetShaderiv;
+PFNGLGETSHADERINFOLOGPROC glGetShaderInfoLog;
+PFNGLATTACHSHADERPROC glAttachShader;
+PFNGLDELETESHADERPROC glDeleteShader;
+
+PFNGLCREATEPROGRAMPROC glCreateProgram;
+PFNGLLINKPROGRAMPROC glLinkProgram;
+PFNGLUSEPROGRAMPROC glUseProgram;
+PFNGLDELETEPROGRAMPROC glDeleteProgram;
+
+PFNGLCREATETEXTURESPROC glCreateTextures;
+PFNGLTEXTURESTORAGE2DPROC glTextureStorage2D;
+PFNGLTEXTURESUBIMAGE2DPROC glTextureSubImage2D;
+
+PFNGLPROGRAMUNIFORMMATRIX4FVPROC glProgramUniformMatrix4fv;
+PFNGLPROGRAMUNIFORM1FPROC glProgramUniform1f;
+PFNGLPROGRAMUNIFORM1IPROC glProgramUniform1i;
+
+typedef void AppUpdateFunc(MemoryArena* appMemory, real32 deltaTime);
+typedef void AppRenderFunc(MemoryArena* appMemory, RendererDrawCommandsList* drawCommandsList);
 
 static struct
 {
-	Win32Console Console;
-	Win32Window Window;
-	bool Running;
-	LARGE_INTEGER PerformanceCounterFrequency;
-} Win32Platform;
+	MemoryArena Platform;
+	MemoryArena App;
+} Memory;
 
-static void Win32CleanupResources()
+struct Win32Window
 {
-	if(!AppShutdown() || !GLRHIShutdown() || !FreeConsole() ||
-	   !DestroyWindow(Win32Platform.Window.Handle) ||
-	   !UnregisterClass(Win32Platform.Window.ClassName, Win32Platform.Window.Instance))
+	HWND Handle;
+	HDC DeviceContext;
+	HGLRC OpenGLContext;
+	int32 ClientAreaWidth;
+	int32 ClientAreaHeight;
+	bool32 IsRunning;
+};
+static Win32Window* Window;
+
+struct Win32PerformanceCounter
+{
+	LARGE_INTEGER Frequency;
+};
+static Win32PerformanceCounter* PerformanceCounter;
+
+#define AG_RENDERER_MAX_BUFFER_VERTICES 16384
+struct RendererVertex
+{
+	glm::vec2 Position;
+	glm::vec4 Color;
+};
+
+struct Win32Renderer
+{
+	GLuint VertexArray;
+	GLuint Buffer;
+	GLuint ShaderProgram;
+
+	RendererVertex PointsVertices[AG_RENDERER_MAX_BUFFER_VERTICES];
+	uint32 PointsVertexCount;
+
+	RendererVertex LinesVertices[AG_RENDERER_MAX_BUFFER_VERTICES];
+	uint32 LinesVertexCount;
+
+	RendererVertex TrianglesVertices[AG_RENDERER_MAX_BUFFER_VERTICES];
+	uint32 TrianglesVertexCount;
+
+	RendererDrawCommandsList DrawCommandsList;
+
+	glm::mat4 ViewProjectionMatrix;
+};
+static Win32Renderer* Renderer;
+
+struct Win32App
+{
+	const char* DLLName;
+	const char* DLLTempName;
+	FILETIME LastWriteTime;
+	HMODULE Module;
+
+	AppUpdateFunc* AppUpdate;
+	AppRenderFunc* AppRender;
+};
+
+static void* Win32GetOpenGLFunction(const char* name)
+{
+	void* funcAddress = (void*)wglGetProcAddress(name);
+	if(!funcAddress || (funcAddress == (void*)0x1) || (funcAddress == (void*)0x2) ||
+	   (funcAddress == (void*)0x3) || (funcAddress == (void*)-1))
 	{
-		PlatformError("Couldn't cleanup resources, error %lu.", GetLastError());
-	}
-}
-
-static void Win32ConsoleLogOutputCallback(const char* text, usize length)
-{
-	DWORD written = 0;
-	WriteFile(Win32Platform.Console.Handle, text, (DWORD)length, &written, nullptr);
-}
-
-static void Win32ConsoleCreate(const char* title, uint16 width, uint16 height)
-{
-	if(AllocConsole())
-	{
-		snprintf(Win32Platform.Console.Title, sizeof(Win32Platform.Console.Title), "%s", title);
-		SetConsoleTitleA(Win32Platform.Console.Title);
-
-		Win32Platform.Console.Width = width;
-		Win32Platform.Console.Height = height;
-		MoveWindow(GetConsoleWindow(), 0, 0, Win32Platform.Console.Width,
-				   Win32Platform.Console.Height, true);
-
-		HANDLE consoleOutput =
-			CreateFileA("CONOUT$", GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-						OPEN_EXISTING, 0, nullptr);
-
-		if(consoleOutput != INVALID_HANDLE_VALUE)
+		HMODULE glModule = LoadLibraryA("Opengl32.dll");
+		if(glModule)
 		{
-			Win32Platform.Console.Handle = consoleOutput;
-			LogSetOutputCallback(Win32ConsoleLogOutputCallback);
-
-			AG_LOG_DEBUG("Console: Created \"%s\" with a non-client area of %ux%u.",
-						 Win32Platform.Console.Title, Win32Platform.Console.Width,
-						 Win32Platform.Console.Height);
-			return;
+			funcAddress = (void*)GetProcAddress(glModule, name);
 		}
 	}
 
-	PlatformError("Couldn't create the console, error %lu.", GetLastError());
+	return (funcAddress);
 }
 
-static LRESULT CALLBACK Win32WindowProc(HWND windowHandle, UINT message, WPARAM wParam,
-										LPARAM lParam)
+static void Win32LoadOpenGLFunctions()
 {
-	switch(message)
-	{
-		case WM_CREATE:
-		{
-			AG_LOG_DEBUG("Window: Created \"%s\" with a client area of %ux%u.",
-						 Win32Platform.Window.Title, Win32Platform.Window.Width,
-						 Win32Platform.Window.Height);
+	glClearBufferfv = (PFNGLCLEARBUFFERFVPROC)Win32GetOpenGLFunction("glClearBufferfv");
+	glClearBufferfi = (PFNGLCLEARBUFFERFIPROC)Win32GetOpenGLFunction("glClearBufferfi");
 
-			GLRHIContextConfig glContextConfig = {};
-			glContextConfig.MajorVersion = 4;
-			glContextConfig.MinorVersion = 5;
-			glContextConfig.Profile = GLRHI_PROFILE_CORE;
+	glCreateVertexArrays =
+		(PFNGLCREATEVERTEXARRAYSPROC)Win32GetOpenGLFunction("glCreateVertexArrays");
+	glDeleteVertexArrays =
+		(PFNGLDELETEVERTEXARRAYSPROC)Win32GetOpenGLFunction("glDeleteVertexArrays");
+	glBindVertexArray = (PFNGLBINDVERTEXARRAYPROC)Win32GetOpenGLFunction("glBindVertexArray");
+
+	glCreateBuffers = (PFNGLCREATEBUFFERSPROC)Win32GetOpenGLFunction("glCreateBuffers");
+	glDeleteBuffers = (PFNGLDELETEBUFFERSPROC)Win32GetOpenGLFunction("glDeleteBuffers");
+	glNamedBufferStorage =
+		(PFNGLNAMEDBUFFERSTORAGEPROC)Win32GetOpenGLFunction("glNamedBufferStorage");
+	glNamedBufferSubData =
+		(PFNGLNAMEDBUFFERSUBDATAPROC)Win32GetOpenGLFunction("glNamedBufferSubData");
+	glVertexArrayVertexBuffer =
+		(PFNGLVERTEXARRAYVERTEXBUFFERPROC)Win32GetOpenGLFunction("glVertexArrayVertexBuffer");
+	glVertexArrayAttribFormat =
+		(PFNGLVERTEXARRAYATTRIBFORMATPROC)Win32GetOpenGLFunction("glVertexArrayAttribFormat");
+	glVertexArrayAttribBinding =
+		(PFNGLVERTEXARRAYATTRIBBINDINGPROC)Win32GetOpenGLFunction("glVertexArrayAttribBinding");
+	glEnableVertexArrayAttrib =
+		(PFNGLENABLEVERTEXARRAYATTRIBPROC)Win32GetOpenGLFunction("glEnableVertexArrayAttrib");
+
+	glCreateShader = (PFNGLCREATESHADERPROC)Win32GetOpenGLFunction("glCreateShader");
+	glDeleteShader = (PFNGLDELETESHADERPROC)Win32GetOpenGLFunction("glDeleteShader");
+	glShaderSource = (PFNGLSHADERSOURCEPROC)Win32GetOpenGLFunction("glShaderSource");
+	glCompileShader = (PFNGLCOMPILESHADERPROC)Win32GetOpenGLFunction("glCompileShader");
+	glAttachShader = (PFNGLATTACHSHADERPROC)Win32GetOpenGLFunction("glAttachShader");
+	glGetShaderiv = (PFNGLGETSHADERIVPROC)Win32GetOpenGLFunction("glGetShaderiv");
+	glGetShaderInfoLog = (PFNGLGETSHADERINFOLOGPROC)Win32GetOpenGLFunction("glGetShaderInfoLog");
+
+	glCreateProgram = (PFNGLCREATEPROGRAMPROC)Win32GetOpenGLFunction("glCreateProgram");
+	glDeleteProgram = (PFNGLDELETEPROGRAMPROC)Win32GetOpenGLFunction("glDeleteProgram");
+	glLinkProgram = (PFNGLLINKPROGRAMPROC)Win32GetOpenGLFunction("glLinkProgram");
+	glUseProgram = (PFNGLUSEPROGRAMPROC)Win32GetOpenGLFunction("glUseProgram");
+
+	glCreateTextures = (PFNGLCREATETEXTURESPROC)Win32GetOpenGLFunction("glCreateTextures");
+	glTextureStorage2D = (PFNGLTEXTURESTORAGE2DPROC)Win32GetOpenGLFunction("glTextureStorage2D");
+	glTextureSubImage2D = (PFNGLTEXTURESUBIMAGE2DPROC)Win32GetOpenGLFunction("glTextureSubImage2D");
+
+	glProgramUniformMatrix4fv =
+		(PFNGLPROGRAMUNIFORMMATRIX4FVPROC)Win32GetOpenGLFunction("glProgramUniformMatrix4fv");
+	glProgramUniform1f = (PFNGLPROGRAMUNIFORM1FPROC)Win32GetOpenGLFunction("glProgramUniform1f");
+	glProgramUniform1i = (PFNGLPROGRAMUNIFORM1IPROC)Win32GetOpenGLFunction("glProgramUniform1i");
+}
+
+static bool32 Win32CreateOpenGLContext(HWND windowHandle)
+{
+	PIXELFORMATDESCRIPTOR desiredPixelFormat = {};
+	desiredPixelFormat.nSize = sizeof(PIXELFORMATDESCRIPTOR);
+	desiredPixelFormat.nVersion = 1;
+	desiredPixelFormat.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+	desiredPixelFormat.iPixelType = PFD_TYPE_RGBA;
+	desiredPixelFormat.cColorBits = 24;
+	desiredPixelFormat.cAlphaBits = 8;
+	desiredPixelFormat.cDepthBits = 24;
+	desiredPixelFormat.cStencilBits = 8;
+
+	Window->DeviceContext = GetDC(windowHandle);
+	if(!Window->DeviceContext)
+	{
+		return (false);
+	}
+
+	int32 supportedPixelFormatIndex = ChoosePixelFormat(Window->DeviceContext, &desiredPixelFormat);
+	PIXELFORMATDESCRIPTOR supportedPixelFormat = {};
+	DescribePixelFormat(Window->DeviceContext, supportedPixelFormatIndex,
+						sizeof(supportedPixelFormat), &supportedPixelFormat);
+
+	if(!SetPixelFormat(Window->DeviceContext, supportedPixelFormatIndex, &desiredPixelFormat))
+	{
+		return (false);
+	}
+
+	HGLRC dummyOpenGLContext = wglCreateContext(Window->DeviceContext);
+
+	if(!wglMakeCurrent(Window->DeviceContext, dummyOpenGLContext))
+	{
+		return (false);
+	}
+
+	PFNWGLCREATECONTEXTATTRIBSARBPROC wglCreateContextAttribsARB =
+		(PFNWGLCREATECONTEXTATTRIBSARBPROC)Win32GetOpenGLFunction("wglCreateContextAttribsARB");
+
+	wglMakeCurrent(Window->DeviceContext, nullptr);
+	wglDeleteContext(dummyOpenGLContext);
+
+	// clang-format off
+	const int32 contextAttributes[] =
+	{
+		WGL_CONTEXT_MAJOR_VERSION_ARB, 4,
+		WGL_CONTEXT_MINOR_VERSION_ARB, 5,
+		WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
 #if AG_DEBUG
-			glContextConfig.Flags =
-				static_cast<GLRHIFlags>(GLRHI_FLAGS_FORWARD_COMPATIBLE | GLRHI_FLAGS_DEBUG);
-#else
-			glContextConfig.Flags = GLRHI_FLAGS_FORWARD_COMPATIBLE;
+		WGL_CONTEXT_FLAGS_ARB, (WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB | WGL_CONTEXT_DEBUG_BIT_ARB),
+#elif AG_RELEASE
+		WGL_CONTEXT_FLAGS_ARB, (WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB),
 #endif
+		0
+	};
+	// clang-format on
 
-			if(!GLRHIInit(glContextConfig, windowHandle, Win32Platform.Window.Width,
-						  Win32Platform.Window.Height))
-			{
-				PlatformError("Couldn't initialize the GLRHI, error %lu.", GetLastError());
-			}
+	Window->OpenGLContext =
+		wglCreateContextAttribsARB(Window->DeviceContext, nullptr, contextAttributes);
 
-			if(!AppInit())
-			{
-				PlatformError("Couldn't initialize the app.");
-			}
-
-			return (0);
-		}
-
-		case WM_CLOSE:
-		{
-			Win32CleanupResources();
-			PostQuitMessage(0);
-
-			return (0);
-		}
-
-		case WM_SIZE:
-		{
-			if(Win32Platform.Window.Width != LOWORD(lParam) ||
-			   Win32Platform.Window.Height != HIWORD(lParam))
-			{
-				Win32Platform.Window.Width = LOWORD(lParam);
-				Win32Platform.Window.Height = HIWORD(lParam);
-				GLRHIResize(Win32Platform.Window.Width, Win32Platform.Window.Height);
-
-				AG_LOG_DEBUG("Window: Client area has been resized (%ux%u) and GLRHI context "
-							 "viewport updated.",
-							 Win32Platform.Window.Width, Win32Platform.Window.Height);
-			}
-
-			return (0);
-		}
-
-		case WM_KEYDOWN:
-		{
-			if(wParam == VK_ESCAPE)
-			{
-				Win32CleanupResources();
-				PostQuitMessage(0);
-			}
-
-			return (0);
-		}
+	if(!wglMakeCurrent(Window->DeviceContext, Window->OpenGLContext))
+	{
+		return (false);
 	}
 
-	return (DefWindowProcA(windowHandle, message, wParam, lParam));
+	PFNWGLSWAPINTERVALEXTPROC wglSwapIntervalEXT =
+		(PFNWGLSWAPINTERVALEXTPROC)Win32GetOpenGLFunction("wglSwapIntervalEXT");
+
+	if(wglSwapIntervalEXT)
+	{
+		wglSwapIntervalEXT(0);
+	}
+
+	Win32LoadOpenGLFunctions();
+
+	return (true);
 }
 
-static void Win32WindowCreate(const char* title, uint16 width, uint16 height)
+static bool32 Win32ReadFile(const char* path, char* buffer, int32 size)
 {
-	snprintf(Win32Platform.Window.Title, sizeof(Win32Platform.Window.Title), "%s", title);
-	Win32Platform.Window.Width = width;
-	Win32Platform.Window.Height = height;
-
-	Win32Platform.Window.Instance = GetModuleHandleA(nullptr);
-
-	WNDCLASSA windowClass = {};
-	windowClass.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
-	windowClass.lpfnWndProc = Win32WindowProc;
-	windowClass.hInstance = Win32Platform.Window.Instance;
-	windowClass.hCursor = LoadCursorA(nullptr, IDC_ARROW);
-	windowClass.lpszClassName = Win32Platform.Window.ClassName;
-
-	if(!RegisterClassA(&windowClass))
-	{
-		PlatformError("Couldn't register the window class, error %lu.", GetLastError());
-	}
-
-	RECT rect = {};
-	rect.right = Win32Platform.Window.Width;
-	rect.bottom = Win32Platform.Window.Height;
-	DWORD style = WS_OVERLAPPEDWINDOW | WS_VISIBLE;
-	AdjustWindowRect(&rect, style, FALSE);
-
-	Win32Platform.Window.Handle = CreateWindowExA(
-		0, Win32Platform.Window.ClassName, Win32Platform.Window.Title, style, CW_USEDEFAULT,
-		CW_USEDEFAULT, (rect.right - rect.left), (rect.bottom - rect.top), nullptr, nullptr,
-		Win32Platform.Window.Instance, nullptr);
-
-	if(!Win32Platform.Window.Handle)
-	{
-		PlatformError("Couldn't create the window, error %lu.", GetLastError());
-	}
-}
-
-void PlatformError(const char* format, ...)
-{
-	char errorMessage[1024];
-
-	va_list arguments;
-	va_start(arguments, format);
-	int errorMessageLength = vsnprintf(errorMessage, sizeof(errorMessage), format, arguments);
-	va_end(arguments);
-
-	AG_LOG_ERROR("Platform: %s",
-				 (errorMessageLength >= 0 && (usize)errorMessageLength < sizeof(errorMessage))
-					 ? errorMessage
-					 : format);
-
-	if(IsDebuggerPresent())
-	{
-		AG_DEBUGBREAK();
-	}
-
-	MessageBoxA(nullptr,
-				(errorMessageLength >= 0 && (usize)errorMessageLength < sizeof(errorMessage)
-					 ? errorMessage
-					 : format),
-				Win32Platform.Window.Title, MB_OK | MB_ICONERROR | MB_TOPMOST);
-
-	ExitProcess(1);
-}
-
-void* PlatformAllocateMemory(usize size)
-{
-	// NOTE(saeb): VirtualAlloc returns page-aligned, zero-initialized memory.
-	return (VirtualAlloc(nullptr, size, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-}
-
-void PlatformFreeMemory(void* memory)
-{
-	if(memory)
-	{
-		VirtualFree(memory, 0, MEM_RELEASE);
-	}
-}
-
-bool PlatformReadFile(char* buffer, usize size, const char* path)
-{
-	if(strlen(path) >= MAX_PATH)
-	{
-		PlatformError("Couldn't read file \"%s\" (path is too long).");
-	}
-
 	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
 							  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 	if(!file)
 	{
-		PlatformError("Couldn't read file \"%s\", error %lu.", path, GetLastError());
+		return (false);
 	}
 
 	LARGE_INTEGER fileSize = {};
 	if(!GetFileSizeEx(file, &fileSize))
 	{
-		PlatformError("Couldn't read file \"%s\" (failed to get the file size), error %lu.", path,
-					  GetLastError());
+		CloseHandle(file);
+		return (false);
 	}
 
-	if(fileSize.QuadPart < 0 || (ULONGLONG)fileSize.QuadPart >= size)
+	if(fileSize.QuadPart < 0 || fileSize.QuadPart >= size)
 	{
-		PlatformError("Couldn't read file \"%s\" (sizing issue).", path);
+		CloseHandle(file);
+		return (false);
 	}
 
 	DWORD bytesRead = 0;
 	if(!ReadFile(file, buffer, (DWORD)fileSize.QuadPart, &bytesRead, nullptr) ||
-	   bytesRead != (DWORD)fileSize.QuadPart)
+	   bytesRead != fileSize.QuadPart)
 	{
-		PlatformError("Couldn't read file \"%s\" (reading error or read more bytes than intended), "
-					  "error %lu.",
-					  path, GetLastError());
+		return (false);
 	}
 
 	CloseHandle(file);
@@ -283,12 +290,329 @@ bool PlatformReadFile(char* buffer, usize size, const char* path)
 	return (true);
 }
 
-void PlatformCreateResources(const PlatformConfig& config)
+static bool32 Win32CreateRenderer(Win32Renderer* renderer)
 {
-	Win32ConsoleCreate(config.ConsoleTitle, config.ConsoleWidth, config.ConsoleHeight);
-	Win32WindowCreate(config.WindowTitle, config.WindowWidth, config.WindowHeight);
+	glCreateBuffers(1, &renderer->Buffer);
+	if(renderer->Buffer == 0)
+	{
+		return (false);
+	}
 
-	QueryPerformanceFrequency(&Win32Platform.PerformanceCounterFrequency);
+	glNamedBufferStorage(renderer->Buffer,
+						 (3 * AG_RENDERER_MAX_BUFFER_VERTICES * sizeof(RendererVertex)), nullptr,
+						 GL_DYNAMIC_STORAGE_BIT);
+
+	glCreateVertexArrays(1, &renderer->VertexArray);
+	if(renderer->VertexArray == 0)
+	{
+		return (false);
+	}
+
+	glVertexArrayVertexBuffer(renderer->VertexArray, 0, renderer->Buffer, 0,
+							  sizeof(RendererVertex));
+
+	glVertexArrayAttribFormat(renderer->VertexArray, 0, 2, GL_FLOAT, GL_FALSE,
+							  offsetof(RendererVertex, Position));
+	glVertexArrayAttribBinding(renderer->VertexArray, 0, 0);
+	glEnableVertexArrayAttrib(renderer->VertexArray, 0);
+
+	glVertexArrayAttribFormat(renderer->VertexArray, 1, 4, GL_FLOAT, GL_FALSE,
+							  offsetof(RendererVertex, Color));
+	glVertexArrayAttribBinding(renderer->VertexArray, 1, 0);
+	glEnableVertexArrayAttrib(renderer->VertexArray, 1);
+
+	// TODO(saeb): Need some transient general-purpose allocation handling.
+	char vertexShaderSourceBuffer[512] = {};
+	char fragmentShaderSourceBuffer[512] = {};
+
+	if(!Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer_vertex.glsl",
+					  vertexShaderSourceBuffer, sizeof(vertexShaderSourceBuffer)) ||
+	   !Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer_fragment.glsl",
+					  fragmentShaderSourceBuffer, sizeof(fragmentShaderSourceBuffer)))
+	{
+		return (false);
+	}
+
+	GLuint vertexShader = glCreateShader(GL_VERTEX_SHADER);
+	const char* vertexShaderSource = vertexShaderSourceBuffer;
+	glShaderSource(vertexShader, 1, &vertexShaderSource, nullptr);
+	glCompileShader(vertexShader);
+
+	GLint compileStatus = 0;
+	glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &compileStatus);
+	if(!compileStatus)
+	{
+		char infoLog[512];
+		glGetShaderInfoLog(vertexShader, sizeof(infoLog), nullptr, infoLog);
+		glDeleteShader(vertexShader);
+
+		return (false);
+	}
+
+	GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+	const char* fragmentShaderSource = fragmentShaderSourceBuffer;
+	glShaderSource(fragmentShader, 1, &fragmentShaderSource, nullptr);
+	glCompileShader(fragmentShader);
+
+	glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &compileStatus);
+	if(!compileStatus)
+	{
+		char infoLog[512];
+		glGetShaderInfoLog(fragmentShader, sizeof(infoLog), nullptr, infoLog);
+		glDeleteShader(vertexShader);
+		glDeleteShader(fragmentShader);
+
+		return (false);
+	}
+
+	renderer->ShaderProgram = glCreateProgram();
+	if(!renderer->ShaderProgram)
+	{
+		glDeleteShader(vertexShader);
+		glDeleteShader(fragmentShader);
+
+		return (false);
+	}
+
+	glAttachShader(renderer->ShaderProgram, vertexShader);
+	glAttachShader(renderer->ShaderProgram, fragmentShader);
+	glLinkProgram(renderer->ShaderProgram);
+
+	glDeleteShader(vertexShader);
+	glDeleteShader(fragmentShader);
+
+	renderer->ViewProjectionMatrix = glm::ortho(0.0f, (real32)Window->ClientAreaWidth,
+												(real32)Window->ClientAreaHeight, 0.0f, 0.0f, 1.0f);
+	glProgramUniformMatrix4fv(renderer->ShaderProgram, 0, 1, GL_FALSE,
+							  glm::value_ptr(renderer->ViewProjectionMatrix));
+
+	return (true);
+};
+
+static void Win32BeginRenderer(Win32Renderer* renderer)
+{
+	renderer->PointsVertexCount = 0;
+	renderer->LinesVertexCount = 0;
+	renderer->TrianglesVertexCount = 0;
+	renderer->DrawCommandsList.Count = 0;
+
+	const real32 clearColor[4] = { 0.25f, 0.2f, 0.2f, 1.0f };
+	glClearBufferfv(GL_COLOR, 0, clearColor);
+	glClearBufferfi(GL_DEPTH_STENCIL, 0, 1.0f, 0);
+}
+
+static void Win32EndRenderer(Win32Renderer* renderer)
+{
+	if(renderer->DrawCommandsList.Count > 0)
+	{
+		for(uint32 i = 0; i < renderer->DrawCommandsList.Count; i++)
+		{
+			RendererDrawCommand& command = renderer->DrawCommandsList.Commands[i];
+			switch(command.Primitive)
+			{
+				case RENDERER_DRAW_PRIMITIVE_POINT:
+				{
+					RendererVertex vertex = {};
+					vertex.Position = command.Data.Point.Position;
+					vertex.Color = command.Data.Point.Color;
+
+					renderer->PointsVertices[renderer->PointsVertexCount++] = vertex;
+
+					break;
+				}
+				case RENDERER_DRAW_PRIMITIVE_LINE:
+				{
+					RendererVertex vertices[2] = {};
+					vertices[0].Position = command.Data.Line.Positions[0];
+					vertices[0].Color = command.Data.Line.Color;
+					vertices[1].Position = command.Data.Line.Positions[1];
+					vertices[1].Color = command.Data.Line.Color;
+
+					renderer->LinesVertices[renderer->LinesVertexCount++] = vertices[0];
+					renderer->LinesVertices[renderer->LinesVertexCount++] = vertices[1];
+
+					break;
+				}
+				case RENDERER_DRAW_PRIMITIVE_TRIANGLE:
+				{
+					RendererVertex vertices[3] = {};
+					vertices[0].Position = command.Data.Triangle.Positions[0];
+					vertices[0].Color = command.Data.Triangle.Color;
+					vertices[1].Position = command.Data.Triangle.Positions[1];
+					vertices[1].Color = command.Data.Triangle.Color;
+					vertices[2].Position = command.Data.Triangle.Positions[2];
+					vertices[2].Color = command.Data.Triangle.Color;
+
+					renderer->TrianglesVertices[renderer->TrianglesVertexCount++] = vertices[0];
+					renderer->TrianglesVertices[renderer->TrianglesVertexCount++] = vertices[1];
+					renderer->TrianglesVertices[renderer->TrianglesVertexCount++] = vertices[2];
+
+					break;
+				}
+				case RENDERER_DRAW_PRIMITIVE_QUAD:
+				{
+					RendererVertex vertices[6] = {};
+					vertices[0].Position = command.Data.Quad.Positions[0];
+					vertices[0].Color = command.Data.Quad.Color;
+					vertices[1].Position = command.Data.Quad.Positions[1];
+					vertices[1].Color = command.Data.Quad.Color;
+					vertices[2].Position = command.Data.Quad.Positions[2];
+					vertices[2].Color = command.Data.Quad.Color;
+					vertices[3].Position = command.Data.Quad.Positions[3];
+					vertices[3].Color = command.Data.Quad.Color;
+					vertices[4].Position = command.Data.Quad.Positions[4];
+					vertices[4].Color = command.Data.Quad.Color;
+					vertices[5].Position = command.Data.Quad.Positions[5];
+					vertices[5].Color = command.Data.Quad.Color;
+
+					renderer->TrianglesVertices[renderer->TrianglesVertexCount++] = vertices[0];
+					renderer->TrianglesVertices[renderer->TrianglesVertexCount++] = vertices[1];
+					renderer->TrianglesVertices[renderer->TrianglesVertexCount++] = vertices[2];
+					renderer->TrianglesVertices[renderer->TrianglesVertexCount++] = vertices[3];
+					renderer->TrianglesVertices[renderer->TrianglesVertexCount++] = vertices[4];
+					renderer->TrianglesVertices[renderer->TrianglesVertexCount++] = vertices[5];
+
+					break;
+				}
+			}
+		}
+
+		if(renderer->PointsVertexCount > 0)
+		{
+			glNamedBufferSubData(renderer->Buffer, 0,
+								 renderer->PointsVertexCount * sizeof(RendererVertex),
+								 renderer->PointsVertices);
+		}
+
+		if(renderer->LinesVertexCount > 0)
+		{
+			glNamedBufferSubData(
+				renderer->Buffer, renderer->PointsVertexCount * sizeof(RendererVertex),
+				renderer->LinesVertexCount * sizeof(RendererVertex), renderer->LinesVertices);
+		}
+
+		if(renderer->TrianglesVertexCount > 0)
+		{
+			glNamedBufferSubData(renderer->Buffer,
+								 (renderer->PointsVertexCount + renderer->LinesVertexCount) *
+									 sizeof(RendererVertex),
+								 renderer->TrianglesVertexCount * sizeof(RendererVertex),
+								 renderer->TrianglesVertices);
+		}
+
+		glBindVertexArray(renderer->VertexArray);
+		glUseProgram(renderer->ShaderProgram);
+
+		if(renderer->PointsVertexCount > 0)
+		{
+			glPointSize(40.0f);
+			glDrawArrays(GL_POINTS, 0, renderer->PointsVertexCount);
+		}
+
+		if(renderer->LinesVertexCount > 0)
+		{
+			glDrawArrays(GL_LINES, renderer->PointsVertexCount, renderer->LinesVertexCount);
+		}
+
+		if(renderer->TrianglesVertexCount > 0)
+		{
+			glDrawArrays(GL_TRIANGLES, renderer->PointsVertexCount + renderer->LinesVertexCount,
+						 renderer->TrianglesVertexCount);
+		}
+	}
+
+	SwapBuffers(Window->DeviceContext);
+}
+
+static LRESULT CALLBACK Win32WindowProcedure(HWND handle, UINT message, WPARAM wParam,
+											 LPARAM lParam)
+{
+	switch(message)
+	{
+		case WM_CREATE:
+		{
+			if(!Win32CreateOpenGLContext(handle))
+			{
+				return (-1);
+			}
+
+			glViewport(0, 0, Window->ClientAreaWidth, Window->ClientAreaHeight);
+			ShowWindow(handle, SW_SHOW);
+			Window->IsRunning = true;
+
+			return (0);
+		}
+
+		case WM_CLOSE:
+		{
+			PostQuitMessage(0);
+			return (0);
+		}
+
+		case WM_SIZE:
+		{
+			if(Window->ClientAreaWidth != LOWORD(lParam) ||
+			   Window->ClientAreaHeight != HIWORD(lParam))
+			{
+				Window->ClientAreaWidth = LOWORD(lParam);
+				Window->ClientAreaHeight = HIWORD(lParam);
+				glViewport(0, 0, Window->ClientAreaWidth, Window->ClientAreaHeight);
+
+				if(Renderer)
+				{
+					Renderer->ViewProjectionMatrix =
+						glm::ortho(0.0f, (real32)Window->ClientAreaWidth,
+								   (real32)Window->ClientAreaHeight, 0.0f, 0.0f, 1.0f);
+					glProgramUniformMatrix4fv(Renderer->ShaderProgram, 0, 1, GL_FALSE,
+											  glm::value_ptr(Renderer->ViewProjectionMatrix));
+				}
+			}
+
+			return (0);
+		}
+	}
+
+	return (DefWindowProcA(handle, message, wParam, lParam));
+}
+
+static bool32 Win32CreateWindow(Win32Window* window, HINSTANCE instance, const char* title,
+								int32 width, int32 height)
+{
+	if(width <= 0 || height <= 0)
+	{
+		return (false);
+	}
+
+	window->ClientAreaWidth = width;
+	window->ClientAreaHeight = height;
+
+	WNDCLASSA windowClass = {};
+	windowClass.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
+	windowClass.lpfnWndProc = Win32WindowProcedure;
+	windowClass.hInstance = instance;
+	windowClass.hCursor = LoadCursorA(nullptr, IDC_ARROW);
+	windowClass.lpszClassName = "AfterglowWindowClass";
+
+	if(!RegisterClassA(&windowClass))
+	{
+		return (false);
+	}
+
+	RECT rect = {};
+	rect.right = window->ClientAreaWidth;
+	rect.bottom = window->ClientAreaHeight;
+	DWORD style = WS_OVERLAPPEDWINDOW;
+	AdjustWindowRect(&rect, style, FALSE);
+
+	window->Handle = CreateWindowExA(0, "AfterglowWindowClass", title, style, CW_USEDEFAULT,
+									 CW_USEDEFAULT, (rect.right - rect.left),
+									 (rect.bottom - rect.top), nullptr, nullptr, instance, nullptr);
+	if(!window->Handle)
+	{
+		return (false);
+	}
+
+	return (true);
 }
 
 static void Win32ProcessMessages()
@@ -298,7 +622,7 @@ static void Win32ProcessMessages()
 	{
 		if(message.message == WM_QUIT)
 		{
-			Win32Platform.Running = false;
+			Window->IsRunning = false;
 		}
 
 		TranslateMessage(&message);
@@ -306,9 +630,106 @@ static void Win32ProcessMessages()
 	}
 }
 
-void PlatformLoop()
+static bool32 Win32AppDLLChanged(Win32App* app)
 {
-	Win32Platform.Running = true;
+	WIN32_FILE_ATTRIBUTE_DATA dllFileData = {};
+	if(!GetFileAttributesExA(app->DLLName, GetFileExInfoStandard, &dllFileData))
+	{
+		// TODO(saeb): Handle.
+		return (false);
+	}
+
+	return (CompareFileTime(&app->LastWriteTime, &dllFileData.ftLastWriteTime) != 0);
+}
+
+static void Win32LoadApp(Win32App* app)
+{
+	WIN32_FILE_ATTRIBUTE_DATA dllFileData = {};
+	if(!GetFileAttributesExA(app->DLLName, GetFileExInfoStandard, &dllFileData))
+	{
+		// TODO(saeb): Handle.
+		return;
+	}
+	app->LastWriteTime = dllFileData.ftLastWriteTime;
+
+	CopyFileA(app->DLLName, "AfterglowAppTemp.dll", FALSE);
+	app->Module = LoadLibraryA("AfterglowAppTemp.dll");
+
+	if(app->Module)
+	{
+		app->AppUpdate = (AppUpdateFunc*)GetProcAddress(app->Module, "AppUpdate");
+		app->AppRender = (AppRenderFunc*)GetProcAddress(app->Module, "AppRender");
+		if(!app->AppUpdate || !app->AppRender)
+		{
+			// TODO(saeb): Handle.
+		}
+	}
+}
+
+static void Win32UnloadApp(Win32App* app)
+{
+	if(app->Module)
+	{
+		FreeLibrary(app->Module);
+		app->Module = nullptr;
+	}
+
+	app->AppUpdate = nullptr;
+	app->AppRender = nullptr;
+}
+
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE previousInstance, PSTR commandLine,
+				   int showCommand)
+{
+	(void)previousInstance;
+	(void)commandLine;
+	(void)showCommand;
+
+#if AG_DEBUG
+	LPVOID memoryBaseAddress = (LPVOID)AG_TERABYTES(1);
+#else
+	LPVOID memoryBaseAddress = 0;
+#endif
+
+	LPVOID memory =
+		VirtualAlloc(memoryBaseAddress, AG_GIGABYTES(1), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	if(!memory)
+	{
+		// TODO(saeb): Handle.
+		return (-1);
+	}
+
+	InitializeMemoryArena(&Memory.Platform, memory, AG_MEGABYTES(16));
+	InitializeMemoryArena(&Memory.App, (void*)((uaddress)memory + Memory.Platform.Size),
+						  AG_MEGABYTES(1008));
+
+	Window = (Win32Window*)AG_POPULATE_MEMORY_ARENA(&Memory.Platform, Win32Window);
+	PerformanceCounter = (Win32PerformanceCounter*)AG_POPULATE_MEMORY_ARENA(
+		&Memory.Platform, Win32PerformanceCounter);
+	Renderer = (Win32Renderer*)AG_POPULATE_MEMORY_ARENA(&Memory.Platform, Win32Renderer);
+	Win32App* App = (Win32App*)AG_POPULATE_MEMORY_ARENA(&Memory.Platform, Win32App);
+
+	if(!Window || !PerformanceCounter || !Renderer || !App)
+	{
+		// TODO(saeb): Handle.
+		return (-1);
+	}
+
+	if(!Win32CreateWindow(Window, instance, "Afterglow", 1280, 720) ||
+	   !QueryPerformanceFrequency(&PerformanceCounter->Frequency))
+	{
+		// TODO(saeb): Handle.
+		return (-1);
+	}
+
+	if(!Win32CreateRenderer(Renderer))
+	{
+		// TODO(saeb): Handle.
+		return (-1);
+	}
+
+	App->DLLName = "AfterglowApp.dll";
+	App->DLLTempName = "AfterglowAppTemp.dll";
 
 	const real64 fixedDeltaTime = 1.0 / 120.0;
 	const real64 maxFrameTime = 0.25;
@@ -316,12 +737,18 @@ void PlatformLoop()
 
 	LARGE_INTEGER previousPerformanceCounter = {};
 	uint64 previousCyclesCounter = 0;
-	bool timingInitialized = false;
+	bool32 timingInitialized = false;
 
-	while(Win32Platform.Running)
+	while(Window->IsRunning)
 	{
+		if(Win32AppDLLChanged(App))
+		{
+			Win32UnloadApp(App);
+			Win32LoadApp(App);
+		}
+
 		Win32ProcessMessages();
-		if(!Win32Platform.Running)
+		if(!Window->IsRunning)
 		{
 			break;
 		}
@@ -337,7 +764,7 @@ void PlatformLoop()
 		{
 			elapsedTime =
 				(real64)(currentPerformanceCounter.QuadPart - previousPerformanceCounter.QuadPart) /
-				(real64)Win32Platform.PerformanceCounterFrequency.QuadPart;
+				(real64)PerformanceCounter->Frequency.QuadPart;
 			elapsedCycles = currentCyclesCounter - previousCyclesCounter;
 		}
 		else
@@ -349,21 +776,21 @@ void PlatformLoop()
 		previousCyclesCounter = currentCyclesCounter;
 
 		real64 fps = elapsedTime > 0.0 ? 1.0 / elapsedTime : 0.0;
+		(void)fps;
 
-		AG_LOG_DEBUG("Frame elapsed time: %.3fms. Frame elapsed cycles: %.3fm. FPS: %.3f.",
-					 elapsedTime * 1000.0, elapsedCycles / (1000.0 * 1000.0), fps);
-
-		elapsedTime = fmin(elapsedTime, maxFrameTime);
+		elapsedTime = (elapsedTime <= maxFrameTime) ? elapsedTime : maxFrameTime;
 		accumulator += elapsedTime;
 
 		while(accumulator >= fixedDeltaTime)
 		{
-			AppUpdate((real32)fixedDeltaTime);
+			App->AppUpdate(&Memory.App, (real32)fixedDeltaTime);
 			accumulator -= fixedDeltaTime;
 		}
 
-		GLRHIClear(0.25f, 0.2f, 0.2f, 1.0f);
-		AppRender();
-		GLRHIPresent();
+		Win32BeginRenderer(Renderer);
+		App->AppRender(&Memory.App, &Renderer->DrawCommandsList);
+		Win32EndRenderer(Renderer);
 	}
+
+	return (0);
 }

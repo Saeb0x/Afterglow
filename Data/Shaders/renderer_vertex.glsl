@@ -2,7 +2,7 @@
 
 layout (location = 0) in vec2 position;
 layout (location = 1) in vec4 color;
-layout (location = 2) uniform mat4 view_projection_matrix;
+layout (location = 0) uniform mat4 view_projection_matrix;
 
 out vec4 vertex_color;
 

@@ -1,11 +1,10 @@
 @echo off
 setlocal
 
-set BUILD=debug
-if /i "%1"=="release" set BUILD=release
+set BUILD=Debug
+if /i "%1"=="release" set BUILD=Release
 
-set BUILD_DIR=%~dp0Build\Debug
-if "%BUILD%"=="release" set BUILD_DIR=%~dp0Build\Release
+set BUILD_DIR=%~dp0Build\%BUILD%
 
 if exist "%BUILD_DIR%" (
 	pushd "%BUILD_DIR%"

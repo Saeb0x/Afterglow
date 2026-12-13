@@ -1,9 +1,9 @@
 #version 450 core
 
 in vec4 vertex_color;
-out vec4 frag_color;
+out vec4 fragment_color;
 
 void main(void)
 {
-	frag_color = vertex_color;
+	fragment_color = vertex_color;
 }

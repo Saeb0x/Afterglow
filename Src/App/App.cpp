@@ -1,49 +1,23 @@
 #include "App.h"
 
-#include "Rendering/Renderer.cpp"
-
-static struct
+void AppUpdate(MemoryArena* appMemory, real32 deltaTime)
 {
-	glm::vec2 Position = { 50.0f, 50.0f };
-	glm::vec2 Size = { 200.0f, 200.0f };
-} Player;
-
-bool AppInit()
-{
-	if(!RendererInit())
-	{
-		return (false);
-	}
-
-	return (true);
+	(void)appMemory;
+	(void)deltaTime;
 }
 
-void AppUpdate(real32 deltaTime)
+void AppRender(MemoryArena* appMemory, RendererDrawCommandsList* drawCommandsList)
 {
-	if(Player.Position.x + Player.Size.x >= 1280.0f)
-	{
-		Player.Position.x = 50.0f;
-	}
-	else
-	{
-		Player.Position.x += 50.0f * deltaTime;
-	}
-}
+	(void)appMemory;
 
-void AppRender()
-{
-	RendererBegin();
-	RendererDrawQuad(Player.Position, Player.Size, { 0.75f, 0.87f, 1.0f, 1.0f });
-	RendererDrawQuad({ 500.0f, 500.0f }, { 50.0f, 100.0f }, { 0.75f, 0.87f, 1.0f, 1.0f });
-	RendererEnd();
-}
+	real32 x = 100.0f;
+	real32 y = 100.0f;
 
-bool AppShutdown()
-{
-	if(!RendererShutdown())
+	for(uint32 i = 0; i < 10; i++)
 	{
-		return (false);
+		AG_DRAW_SPRITE(drawCommandsList, glm::vec2(x, y), glm::vec2(50.0f, 50.0f),
+					   glm::vec4(0.75f, 0.87f, 1.0f, 1.0f));
+		x += 150.0f;
+		y += 20.0f;
 	}
-
-	return (true);
 }

@@ -8,35 +8,54 @@ if %errorlevel% neq 0 (
 	exit /b 1
 )
 
-set BUILD=debug
-if /i "%1"=="release" set BUILD=release
+set BUILD=Debug
+if /i "%1"=="release" set BUILD=Release
 
-set BUILD_DIR=%~dp0Build\Debug
-if "%BUILD%"=="release" set BUILD_DIR=%~dp0Build\Release
-
+set BUILD_DIR=%~dp0Build\%BUILD%
 if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
 pushd "%BUILD_DIR%"
 
-set "COMMON_COMPILE_FLAGS=/nologo /std:c++14 /permissive- /Zi /W4 /WX /wd4505 /GR- /EHa- /FC"
-set "INCLUDES=/I"%~dp0Src" /I"%~dp0External""
-set "COMMON_LINKER_FLAGS=/link /nologo /INCREMENTAL:NO /DEBUG"
-set "COMMON_LIBS=Kernel32.lib User32.lib Gdi32.lib Opengl32.lib"
+set COMMON_COMPILE_FLAGS=/nologo /std:c++14 /permissive- /W4 /WX /wd4505 /GR- /EHa-
+set COMMON_INCLUDES=/I"%~dp0Src" /I"%~dp0External"
+set COMMON_LINKER_FLAGS=/link /nologo /INCREMENTAL:NO
+set COMMON_LIBS=Kernel32.lib User32.lib Gdi32.lib Opengl32.lib
+set COMMON_MACROS=/DAG_WINDOWS=1
 
-if "%BUILD%"=="debug" (
-	echo [Afterglow] Compiling and linking [debug]...
-	cl %COMMON_COMPILE_FLAGS% /MTd /Od /DAG_DEBUG=1 ^
-	%INCLUDES% ^
-	"%~dp0Src\Platform\Windows\Win32Main.cpp" ^
+if "%BUILD%"=="Debug" (
+	echo [Afterglow] Compiling and linking [Debug]...
+
+	del *.pdb >nul 2>&1
+
+	cl %COMMON_COMPILE_FLAGS% /MTd /Zi /Od %COMMON_MACROS% /DAG_DEBUG=1 /LD ^
+	%COMMON_INCLUDES% ^
+	"%~dp0Src\App\App.cpp" ^
+	/Fd"AfterglowApp_%RANDOM%.pdb" /Fe"AfterglowApp.dll" ^
+	%COMMON_LINKER_FLAGS% /DEBUG /PDB:AfterglowApp_%RANDOM%.pdb /MAP:AfterglowApp.map /EXPORT:AppUpdate /EXPORT:AppRender
+	if !errorlevel! neq 0 goto error
+
+	cl %COMMON_COMPILE_FLAGS% /MTd /Zi /Od %COMMON_MACROS% /DAG_DEBUG=1 ^
+	%COMMON_INCLUDES% ^
+	"%~dp0Src\Platform\Windows\Win32Platform.cpp" ^
 	/Fd"Afterglow.pdb" /Fe"Afterglow.exe" ^
-	%COMMON_LINKER_FLAGS% %COMMON_LIBS%
+	%COMMON_LINKER_FLAGS% /DEBUG /PDB:Afterglow.pdb /MAP:Afterglow.map %COMMON_LIBS%
 	if !errorlevel! neq 0 goto error
 ) else (
-	echo [Afterglow] Compiling and linking [release]...
-	cl %COMMON_COMPILE_FLAGS% /MT /O2 /DAG_DEBUG=0 ^
-	%INCLUDES% ^
-	"%~dp0Src\Platform\Windows\Win32Main.cpp" ^
-	/Fd"Afterglow.pdb" /Fe"Afterglow.exe" ^
-	%COMMON_LINKER_FLAGS% %COMMON_LIBS%
+	echo [Afterglow] Compiling and linking [Release]...
+
+	del *.pdb >nul 2>&1
+
+	cl %COMMON_COMPILE_FLAGS% /MT /O2 %COMMON_MACROS% /DAG_RELEASE=1 /LD ^
+	%COMMON_INCLUDES% ^
+	"%~dp0Src\App\App.cpp" ^
+	/Fe"AfterglowApp.dll" ^
+	%COMMON_LINKER_FLAGS% /MAP:AfterglowApp.map /EXPORT:AppUpdate /EXPORT:AppRender
+	if !errorlevel! neq 0 goto error
+
+	cl %COMMON_COMPILE_FLAGS% /MT /O2 %COMMON_MACROS% /DAG_RELEASE=1 ^
+	%COMMON_INCLUDES% ^
+	"%~dp0Src\Platform\Windows\Win32Platform.cpp" ^
+	/Fe"Afterglow.exe" ^
+	%COMMON_LINKER_FLAGS% /MAP:AfterglowApp.map %COMMON_LIBS%
 	if !errorlevel! neq 0 goto error
 )
 

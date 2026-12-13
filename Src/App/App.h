@@ -1,11 +1,9 @@
 #if !defined(AG_APP_H)
 #define AG_APP_H
 
-#include "Core/Types.h"
+#include "Afterglow.h"
 
-bool AppInit();
-void AppUpdate(real32 deltaTime);
-void AppRender();
-bool AppShutdown();
+extern "C" void AppUpdate(MemoryArena* appMemory, real32 deltaTime);
+extern "C" void AppRender(MemoryArena* appMemory, RendererDrawCommandsList* drawCommandsList);
 
 #endif
