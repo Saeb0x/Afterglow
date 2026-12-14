@@ -27,7 +27,6 @@ inline void* PopulateMemoryArena(MemoryArena* arena, uint64 size, uint64 alignme
 {
 	if((alignment == 0) || ((alignment & (alignment - 1)) != 0))
 	{
-		// TODO(saeb): Handle.
 		return (nullptr);
 	}
 
@@ -112,9 +111,6 @@ inline void PopulateDrawCommandsList(RendererDrawCommandsList* drawCommandsList,
 {
 	if(drawCommandsList->Count >= AG_RENDERER_MAX_DRAW_COMMANDS)
 	{
-		AG_ASSERT(false);
-
-		// TODO(saeb): Handle.
 		return;
 	}
 

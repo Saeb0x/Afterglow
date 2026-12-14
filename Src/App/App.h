@@ -3,7 +3,7 @@
 
 #include "Afterglow.h"
 
-extern "C" void AppUpdate(MemoryArena* appMemory, real32 deltaTime);
+extern "C" void AppUpdate(MemoryArena* appMemory);
 extern "C" void AppRender(MemoryArena* appMemory, RendererDrawCommandsList* drawCommandsList);
 
 #endif
