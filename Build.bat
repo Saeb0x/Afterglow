@@ -17,7 +17,7 @@ pushd "%BUILD_DIR%"
 
 set COMMON_COMPILE_FLAGS=/nologo /std:c++14 /permissive- /W4 /WX /wd4505 /GR- /EHa-
 set COMMON_INCLUDES=/I"%~dp0Src" /I"%~dp0External"
-set COMMON_LINKER_FLAGS=/link /nologo /INCREMENTAL:NO
+set COMMON_LINKER_FLAGS=/nologo /INCREMENTAL:NO
 set COMMON_LIBS=Kernel32.lib User32.lib Gdi32.lib Opengl32.lib
 set COMMON_MACROS=/DAG_WINDOWS=1
 
@@ -25,19 +25,20 @@ if "%BUILD%"=="Debug" (
 	echo [Afterglow] Compiling and linking [Debug]...
 
 	del *.pdb >nul 2>&1
+	set RANDOM_VALUE=!RANDOM!
 
 	cl %COMMON_COMPILE_FLAGS% /MTd /Zi /Od %COMMON_MACROS% /DAG_DEBUG=1 /LD ^
 	%COMMON_INCLUDES% ^
-	"%~dp0Src\App\App.cpp" ^
-	/Fd"AfterglowApp_%RANDOM%.pdb" /Fe"AfterglowApp.dll" ^
-	%COMMON_LINKER_FLAGS% /DEBUG /PDB:AfterglowApp_%RANDOM%.pdb /MAP:AfterglowApp.map /EXPORT:AppUpdate /EXPORT:AppRender
+	"%~dp0Src\Game\Game.cpp" ^
+	/Fd"AfterglowGame_!RANDOM_VALUE!.pdb" /Fe"AfterglowGame.dll" ^
+	/link %COMMON_LINKER_FLAGS% /DEBUG /PDB:AfterglowGame_!RANDOM_VALUE!.pdb /MAP:AfterglowGame.map /EXPORT:GameUpdate /EXPORT:GameRender
 	if !errorlevel! neq 0 goto error
 
 	cl %COMMON_COMPILE_FLAGS% /MTd /Zi /Od %COMMON_MACROS% /DAG_DEBUG=1 ^
 	%COMMON_INCLUDES% ^
-	"%~dp0Src\Platform\Windows\Win32Platform.cpp" ^
+	"%~dp0Src\Platform\Windows\AfterglowWin32.cpp" ^
 	/Fd"Afterglow.pdb" /Fe"Afterglow.exe" ^
-	%COMMON_LINKER_FLAGS% /DEBUG /PDB:Afterglow.pdb /MAP:Afterglow.map %COMMON_LIBS%
+	/link %COMMON_LINKER_FLAGS% /DEBUG /PDB:Afterglow.pdb /MAP:Afterglow.map %COMMON_LIBS%
 	if !errorlevel! neq 0 goto error
 ) else (
 	echo [Afterglow] Compiling and linking [Release]...
@@ -46,16 +47,16 @@ if "%BUILD%"=="Debug" (
 
 	cl %COMMON_COMPILE_FLAGS% /MT /O2 %COMMON_MACROS% /DAG_RELEASE=1 /LD ^
 	%COMMON_INCLUDES% ^
-	"%~dp0Src\App\App.cpp" ^
-	/Fe"AfterglowApp.dll" ^
-	%COMMON_LINKER_FLAGS% /MAP:AfterglowApp.map /EXPORT:AppUpdate /EXPORT:AppRender
+	"%~dp0Src\Game\Game.cpp" ^
+	/Fe"AfterglowGame.dll" ^
+	/link %COMMON_LINKER_FLAGS% /MAP:AfterglowGame.map /EXPORT:GameUpdate /EXPORT:GameRender
 	if !errorlevel! neq 0 goto error
 
 	cl %COMMON_COMPILE_FLAGS% /MT /O2 %COMMON_MACROS% /DAG_RELEASE=1 ^
 	%COMMON_INCLUDES% ^
-	"%~dp0Src\Platform\Windows\Win32Platform.cpp" ^
+	"%~dp0Src\Platform\Windows\AfterglowWin32.cpp" ^
 	/Fe"Afterglow.exe" ^
-	%COMMON_LINKER_FLAGS% /MAP:AfterglowApp.map %COMMON_LIBS%
+	/link %COMMON_LINKER_FLAGS% /MAP:AfterglowGame.map %COMMON_LIBS%
 	if !errorlevel! neq 0 goto error
 )
 
