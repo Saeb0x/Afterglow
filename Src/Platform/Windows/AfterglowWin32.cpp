@@ -51,11 +51,11 @@ PFNGLPROGRAMUNIFORMMATRIX4FVPROC glProgramUniformMatrix4fv;
 PFNGLPROGRAMUNIFORM1FPROC glProgramUniform1f;
 PFNGLPROGRAMUNIFORM1IPROC glProgramUniform1i;
 
-typedef void GameUpdateFunc(GameMemory* memory, GameInput* input);
-typedef void GameRenderFunc(GameMemory* memory, RendererDrawCommandList* drawCommandList);
+typedef void GameUpdateFunc(GameMemory*, GameInput*);
+typedef void GameRenderFunc(GameMemory*, RendererDrawCommandList*);
 
-typedef DWORD WINAPI XInputGetStateFunc(DWORD userIndex, XINPUT_STATE* state);
-typedef DWORD WINAPI XInputSetStateFunc(DWORD userIndex, XINPUT_VIBRATION* vibration);
+typedef DWORD WINAPI XInputGetStateFunc(DWORD, XINPUT_STATE*);
+typedef DWORD WINAPI XInputSetStateFunc(DWORD, XINPUT_VIBRATION*);
 
 static void GameUpdateStub(GameMemory* memory, GameInput* input)
 {
@@ -359,7 +359,7 @@ static bool32 Win32ReadFile(const char* path, char* buffer, int32 size)
 	return (true);
 }
 
-static bool32 Win32CreateRenderer()
+static bool32 Win32CreateRenderer(PlatformMemory* platformMemory)
 {
 	glCreateBuffers(1, &Platform->Renderer.Buffer);
 	if(Platform->Renderer.Buffer == 0)
@@ -390,15 +390,16 @@ static bool32 Win32CreateRenderer()
 	glVertexArrayAttribBinding(Platform->Renderer.VertexArray, 1, 0);
 	glEnableVertexArrayAttrib(Platform->Renderer.VertexArray, 1);
 
-	// TODO(saeb): Need some transient general-purpose allocation handling.
-	char vertexShaderSourceBuffer[512] = {};
-	char fragmentShaderSourceBuffer[512] = {};
+	MemorySnapshot shadersMemory = SnapshotMemory(platformMemory);
+	char* vertexShaderSourceBuffer = (char*)PushMemory(platformMemory, 512, alignof(char));
+	char* fragmentShaderSourceBuffer = (char*)PushMemory(platformMemory, 512, alignof(char));
 
 	if(!Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer_vertex.glsl",
-					  vertexShaderSourceBuffer, sizeof(vertexShaderSourceBuffer)) ||
+					  vertexShaderSourceBuffer, 512) ||
 	   !Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer_fragment.glsl",
-					  fragmentShaderSourceBuffer, sizeof(fragmentShaderSourceBuffer)))
+					  fragmentShaderSourceBuffer, 512))
 	{
+		EndSnapshotMemory(&shadersMemory);
 		return (false);
 	}
 
@@ -411,9 +412,8 @@ static bool32 Win32CreateRenderer()
 	glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &compileStatus);
 	if(!compileStatus)
 	{
-		char infoLog[512];
-		glGetShaderInfoLog(vertexShader, sizeof(infoLog), nullptr, infoLog);
 		glDeleteShader(vertexShader);
+		EndSnapshotMemory(&shadersMemory);
 
 		return (false);
 	}
@@ -426,13 +426,14 @@ static bool32 Win32CreateRenderer()
 	glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &compileStatus);
 	if(!compileStatus)
 	{
-		char infoLog[512];
-		glGetShaderInfoLog(fragmentShader, sizeof(infoLog), nullptr, infoLog);
 		glDeleteShader(vertexShader);
 		glDeleteShader(fragmentShader);
 
+		EndSnapshotMemory(&shadersMemory);
 		return (false);
 	}
+
+	EndSnapshotMemory(&shadersMemory);
 
 	Platform->Renderer.ShaderProgram = glCreateProgram();
 	if(!Platform->Renderer.ShaderProgram)
@@ -865,7 +866,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previousInstance, PSTR commandL
 
 	if(!Win32CreateWindow(instance, "Afterglow", 1280, 720) ||
 	   !QueryPerformanceFrequency(&Platform->PerformanceCounter.Frequency) ||
-	   !Win32CreateRenderer())
+	   !Win32CreateRenderer(&platformMemory))
 	{
 		return (-1);
 	}

@@ -13,20 +13,29 @@ struct MemoryArena
 	void* BaseAddress;
 	uint64 Size;
 	uint64 Used;
+	uint32 SnapshotCount;
 };
 typedef MemoryArena PlatformMemory;
 typedef MemoryArena GameMemory;
+
+struct MemorySnapshot
+{
+	MemoryArena* Arena;
+	uint64 Used;
+};
 
 inline void InitializeMemory(MemoryArena* arena, void* baseAddress, uint64 size)
 {
 	arena->BaseAddress = baseAddress;
 	arena->Size = size;
 	arena->Used = 0;
+	arena->SnapshotCount = 0;
 };
 
 inline void ResetMemory(MemoryArena* arena)
 {
 	arena->Used = 0;
+	arena->SnapshotCount = 0;
 }
 
 inline void* PushMemory(MemoryArena* arena, uint64 size, uint64 alignment)
@@ -50,6 +59,22 @@ inline void* PushMemory(MemoryArena* arena, uint64 size, uint64 alignment)
 	arena->Used += totalSize;
 
 	return (result);
+}
+
+inline MemorySnapshot SnapshotMemory(MemoryArena* arena)
+{
+	MemorySnapshot memorySnapshot = {};
+	memorySnapshot.Arena = arena;
+	memorySnapshot.Used = arena->Used;
+	++arena->SnapshotCount;
+
+	return (memorySnapshot);
+}
+
+inline void EndSnapshotMemory(MemorySnapshot* memorySnapshot)
+{
+	memorySnapshot->Arena->Used = memorySnapshot->Used;
+	--memorySnapshot->Arena->SnapshotCount;
 }
 
 #endif
