@@ -15,8 +15,8 @@ set BUILD_DIR=%~dp0Build\%BUILD%
 if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
 pushd "%BUILD_DIR%"
 
-set COMMON_COMPILE_FLAGS=/nologo /std:c++14 /permissive- /W4 /WX /wd4505 /GR- /EHa-
-set COMMON_INCLUDES=/I"%~dp0Src" /I"%~dp0External"
+set COMMON_COMPILE_FLAGS=/nologo /std:c++14 /permissive- /W4 /WX /wd4505 /wd4201 /GR- /EHa-
+set COMMON_INCLUDES=/I"%~dp0Src"
 set COMMON_LINKER_FLAGS=/nologo /INCREMENTAL:NO
 set COMMON_LIBS=Kernel32.lib User32.lib Gdi32.lib Opengl32.lib
 set COMMON_MACROS=/DAG_WINDOWS=1
@@ -35,7 +35,7 @@ if "%BUILD%"=="Debug" (
 	if !errorlevel! neq 0 goto error
 
 	cl %COMMON_COMPILE_FLAGS% /MTd /Zi /Od %COMMON_MACROS% /DAG_DEBUG=1 ^
-	%COMMON_INCLUDES% ^
+	%COMMON_INCLUDES% /I"%~dp0External"^
 	"%~dp0Src\Platform\Windows\AfterglowWin32.cpp" ^
 	/Fd"Afterglow.pdb" /Fe"Afterglow.exe" ^
 	/link %COMMON_LINKER_FLAGS% /DEBUG /PDB:Afterglow.pdb /MAP:Afterglow.map %COMMON_LIBS%
@@ -53,7 +53,7 @@ if "%BUILD%"=="Debug" (
 	if !errorlevel! neq 0 goto error
 
 	cl %COMMON_COMPILE_FLAGS% /MT /O2 %COMMON_MACROS% /DAG_RELEASE=1 ^
-	%COMMON_INCLUDES% ^
+	%COMMON_INCLUDES% /I"%~dp0External" ^
 	"%~dp0Src\Platform\Windows\AfterglowWin32.cpp" ^
 	/Fe"Afterglow.exe" ^
 	/link %COMMON_LINKER_FLAGS% /MAP:AfterglowGame.map %COMMON_LIBS%

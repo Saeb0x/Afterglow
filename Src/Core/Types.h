@@ -19,6 +19,7 @@ typedef float real32;
 typedef double real64;
 
 typedef size_t usize;
+typedef intptr_t iaddress;
 typedef uintptr_t uaddress;
 
 #endif

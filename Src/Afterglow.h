@@ -2,10 +2,8 @@
 #define AG_AFTERGLOW_H
 
 #include "Core/Types.h"
+#include "Core/Math.h"
 #include "Core/Memory.h"
-
-#include "GLM/ext/vector_float2.hpp"
-#include "GLM/ext/vector_float4.hpp"
 
 struct GameInputButtonState
 {
@@ -43,26 +41,26 @@ struct RendererDrawCommand
 	{
 		struct
 		{
-			glm::vec2 Position;
-			glm::vec4 Color;
+			Vector2 Position;
+			Vector4 Color;
 		} Point;
 
 		struct
 		{
-			glm::vec2 Positions[2];
-			glm::vec4 Color;
+			Vector2 Positions[2];
+			Vector4 Color;
 		} Line;
 
 		struct
 		{
-			glm::vec2 Positions[3];
-			glm::vec4 Color;
+			Vector2 Positions[3];
+			Vector4 Color;
 		} Triangle;
 
 		struct
 		{
-			glm::vec2 Positions[6];
-			glm::vec4 Color;
+			Vector2 Positions[6];
+			Vector4 Color;
 		} Quad;
 
 	} Data;
@@ -79,11 +77,16 @@ struct RendererDrawCommandList
 	RendererDrawCommand drawCommand = {};                                                          \
 	drawCommand.Primitive = RENDERER_DRAW_PRIMITIVE_QUAD;                                          \
 	drawCommand.Data.Quad.Positions[0] = position;                                                 \
-	drawCommand.Data.Quad.Positions[1] = glm::vec2((position.x + size.x), position.y);             \
-	drawCommand.Data.Quad.Positions[2] = glm::vec2(position.x, (position.y + size.y));             \
-	drawCommand.Data.Quad.Positions[3] = glm::vec2((position.x + size.x), position.y);             \
-	drawCommand.Data.Quad.Positions[4] = glm::vec2((position.x + size.x), (position.y + size.y));  \
-	drawCommand.Data.Quad.Positions[5] = glm::vec2(position.x, (position.y + size.y));             \
+	drawCommand.Data.Quad.Positions[1].X = position.X + size.X;                                    \
+	drawCommand.Data.Quad.Positions[1].Y = position.Y;                                             \
+	drawCommand.Data.Quad.Positions[2].X = position.X;                                             \
+	drawCommand.Data.Quad.Positions[2].Y = position.Y + size.Y;                                    \
+	drawCommand.Data.Quad.Positions[3].X = position.X + size.X;                                    \
+	drawCommand.Data.Quad.Positions[3].Y = position.Y;                                             \
+	drawCommand.Data.Quad.Positions[4].X = position.X + size.X;                                    \
+	drawCommand.Data.Quad.Positions[4].Y = position.Y + size.Y;                                    \
+	drawCommand.Data.Quad.Positions[5].X = position.X;                                             \
+	drawCommand.Data.Quad.Positions[5].Y = position.Y + size.Y;                                    \
 	drawCommand.Data.Quad.Color = color;                                                           \
 	PushDrawCommandList(drawCommandList, drawCommand);
 
