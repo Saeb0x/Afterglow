@@ -1,4 +1,4 @@
-#include "Game.h"
+#include "Afterglow.h"
 
 #define PLAYER_SPEED 10.0f
 
@@ -11,11 +11,11 @@ struct Player
 
 struct GameState
 {
-	bool32 IsInitialized;
+	bool IsInitialized;
 	Player PlayerOne;
 };
 
-void GameUpdate(GameMemory* memory, GameInput* input)
+extern "C" void GameUpdate(GameMemory* memory, Input* input)
 {
 	GameState* gameState = nullptr;
 	if(memory->Used == 0)
@@ -91,7 +91,7 @@ void GameUpdate(GameMemory* memory, GameInput* input)
 	}
 }
 
-void GameRender(GameMemory* memory, RendererDrawCommandList* drawCommandList)
+extern "C" void GameRender(GameMemory* memory, DrawCommandList* drawCommandList)
 {
 	GameState* gameState = (GameState*)memory->BaseAddress;
 	AG_DRAW_SPRITE(drawCommandList, gameState->PlayerOne.Position, gameState->PlayerOne.Size,

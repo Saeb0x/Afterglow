@@ -63,10 +63,10 @@ inline void* PushMemory(MemoryArena* arena, uint64 size, uint64 alignment)
 
 inline MemorySnapshot SnapshotMemory(MemoryArena* arena)
 {
-	MemorySnapshot memorySnapshot = {};
+	MemorySnapshot memorySnapshot;
 	memorySnapshot.Arena = arena;
 	memorySnapshot.Used = arena->Used;
-	++arena->SnapshotCount;
+	++memorySnapshot.Arena->SnapshotCount;
 
 	return (memorySnapshot);
 }

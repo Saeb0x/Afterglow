@@ -29,7 +29,7 @@ if "%BUILD%"=="Debug" (
 
 	cl %COMMON_COMPILE_FLAGS% /MTd /Zi /Od %COMMON_MACROS% /DAG_DEBUG=1 /LD ^
 	%COMMON_INCLUDES% ^
-	"%~dp0Src\Game\Game.cpp" ^
+	"%~dp0Src\Afterglow.cpp" ^
 	/Fd"AfterglowGame_!RANDOM_VALUE!.pdb" /Fe"AfterglowGame.dll" ^
 	/link %COMMON_LINKER_FLAGS% /DEBUG /PDB:AfterglowGame_!RANDOM_VALUE!.pdb /MAP:AfterglowGame.map /EXPORT:GameUpdate /EXPORT:GameRender
 	if !errorlevel! neq 0 goto error
@@ -47,16 +47,16 @@ if "%BUILD%"=="Debug" (
 
 	cl %COMMON_COMPILE_FLAGS% /MT /O2 %COMMON_MACROS% /DAG_RELEASE=1 /LD ^
 	%COMMON_INCLUDES% ^
-	"%~dp0Src\Game\Game.cpp" ^
+	"%~dp0Src\Afterglow.cpp" ^
 	/Fe"AfterglowGame.dll" ^
-	/link %COMMON_LINKER_FLAGS% /MAP:AfterglowGame.map /EXPORT:GameUpdate /EXPORT:GameRender
+	/link %COMMON_LINKER_FLAGS% /EXPORT:GameUpdate /EXPORT:GameRender
 	if !errorlevel! neq 0 goto error
 
 	cl %COMMON_COMPILE_FLAGS% /MT /O2 %COMMON_MACROS% /DAG_RELEASE=1 ^
 	%COMMON_INCLUDES% /I"%~dp0External" ^
 	"%~dp0Src\Platform\Windows\AfterglowWin32.cpp" ^
 	/Fe"Afterglow.exe" ^
-	/link %COMMON_LINKER_FLAGS% /MAP:AfterglowGame.map %COMMON_LIBS%
+	/link %COMMON_LINKER_FLAGS% %COMMON_LIBS%
 	if !errorlevel! neq 0 goto error
 )
 

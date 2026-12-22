@@ -5,37 +5,37 @@
 #include "Core/Math.h"
 #include "Core/Memory.h"
 
-struct GameInputButtonState
+struct InputButtonState
 {
 	uint32 HalfTransitionCount;
-	bool32 EndedDown;
+	bool EndedDown;
 };
 
-struct GameInputController
+struct InputController
 {
-	GameInputButtonState MoveUp;
-	GameInputButtonState MoveDown;
-	GameInputButtonState MoveLeft;
-	GameInputButtonState MoveRight;
+	InputButtonState MoveUp;
+	InputButtonState MoveDown;
+	InputButtonState MoveLeft;
+	InputButtonState MoveRight;
 };
 
-struct GameInput
+struct Input
 {
-	// NOTE(saeb): One keyboard + 4 gamepads.
-	GameInputController Controllers[5];
+	// NOTE(saeb): One keyboard + One gamepad.
+	InputController Controllers[2];
 };
 
-enum RendererDrawPrimitive
+enum DrawCommandPrimitive
 {
-	RENDERER_DRAW_PRIMITIVE_POINT,
-	RENDERER_DRAW_PRIMITIVE_LINE,
-	RENDERER_DRAW_PRIMITIVE_TRIANGLE,
-	RENDERER_DRAW_PRIMITIVE_QUAD
+	DRAW_COMMAND_PRIMITIVE_POINT,
+	DRAW_COMMAND_PRIMITIVE_LINE,
+	DRAW_COMMAND_PRIMITIVE_TRIANGLE,
+	DRAW_COMMAND_PRIMITIVE_QUAD
 };
 
-struct RendererDrawCommand
+struct DrawCommand
 {
-	RendererDrawPrimitive Primitive;
+	DrawCommandPrimitive Primitive;
 
 	union
 	{
@@ -67,15 +67,15 @@ struct RendererDrawCommand
 };
 
 #define AG_RENDERER_MAX_DRAW_COMMANDS 1024
-struct RendererDrawCommandList
+struct DrawCommandList
 {
-	RendererDrawCommand Commands[AG_RENDERER_MAX_DRAW_COMMANDS];
+	DrawCommand Commands[AG_RENDERER_MAX_DRAW_COMMANDS];
 	uint32 Count;
 };
 
 #define AG_DRAW_SPRITE(drawCommandList, position, size, color)                                     \
-	RendererDrawCommand drawCommand = {};                                                          \
-	drawCommand.Primitive = RENDERER_DRAW_PRIMITIVE_QUAD;                                          \
+	DrawCommand drawCommand = {};                                                                  \
+	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_QUAD;                                           \
 	drawCommand.Data.Quad.Positions[0] = position;                                                 \
 	drawCommand.Data.Quad.Positions[1].X = position.X + size.X;                                    \
 	drawCommand.Data.Quad.Positions[1].Y = position.Y;                                             \
@@ -90,8 +90,7 @@ struct RendererDrawCommandList
 	drawCommand.Data.Quad.Color = color;                                                           \
 	PushDrawCommandList(drawCommandList, drawCommand);
 
-inline void PushDrawCommandList(RendererDrawCommandList* drawCommandList,
-								const RendererDrawCommand& drawCommand)
+inline void PushDrawCommandList(DrawCommandList* drawCommandList, const DrawCommand& drawCommand)
 {
 	if(drawCommandList->Count >= AG_RENDERER_MAX_DRAW_COMMANDS)
 	{

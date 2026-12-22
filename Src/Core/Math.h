@@ -72,7 +72,7 @@ struct Matrix4
 typedef Matrix4 Mat4;
 
 // NOTE(saeb): Matrices are in column-major order.
-inline Matrix4 OrthographicMatrix(real32 left, real32 right, real32 bottom, real32 top, real32 near,
+inline Matrix4 OrthographicMatrix(real32 top, real32 left, real32 bottom, real32 right, real32 near,
 								  real32 far)
 {
 	Matrix4 orthographicMatrix;

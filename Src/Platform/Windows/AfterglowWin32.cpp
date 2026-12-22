@@ -3,34 +3,28 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <Xinput.h>
 #include "GL/glcorearb.h"
-#include "GL/wglext.h"
 #include "GL/glext.h"
+#include "GL/wglext.h"
 
 #define AG_ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
-typedef void GameUpdateFunc(GameMemory*, GameInput*);
-typedef void GameRenderFunc(GameMemory*, RendererDrawCommandList*);
-
-static void GameUpdateStub(GameMemory* memory, GameInput* input)
+typedef void GameUpdateFunc(GameMemory*, Input*);
+static void GameUpdateStub(GameMemory*, Input*)
 {
-	(void)memory;
-	(void)input;
 }
 
-static void GameRenderStub(GameMemory* memory, RendererDrawCommandList* drawCommandList)
+typedef void GameRenderFunc(GameMemory*, DrawCommandList*);
+static void GameRenderStub(GameMemory*, DrawCommandList*)
 {
-	(void)memory;
-	(void)drawCommandList;
 }
 
 struct Win32Game
 {
 	const char* DLLName;
 	const char* DLLTempName;
-	FILETIME LastWriteTime;
 	HMODULE Module;
+	FILETIME LastWriteTime;
 	GameUpdateFunc* GameUpdate;
 	GameRenderFunc* GameRender;
 };
@@ -42,44 +36,12 @@ struct Win32Window
 	HGLRC OpenGLContext;
 	int32 ClientAreaWidth;
 	int32 ClientAreaHeight;
-	bool32 IsRunning;
+	bool IsRunning;
 };
 
 struct Win32PerformanceCounter
 {
 	LARGE_INTEGER Frequency;
-};
-
-typedef DWORD WINAPI XInputGetStateFunc(DWORD, XINPUT_STATE*);
-typedef DWORD WINAPI XInputSetStateFunc(DWORD, XINPUT_VIBRATION*);
-
-static DWORD WINAPI XInputGetStateStub(DWORD userIndex, XINPUT_STATE* state)
-{
-	(void)userIndex;
-	(void)state;
-
-	return (ERROR_DEVICE_NOT_CONNECTED);
-}
-
-static DWORD WINAPI XInputSetStateStub(DWORD userIndex, XINPUT_VIBRATION* vibration)
-{
-	(void)userIndex;
-	(void)vibration;
-
-	return (ERROR_DEVICE_NOT_CONNECTED);
-}
-
-static void Win32ProcessXInputButton(GameInputButtonState* oldButtonState,
-									 GameInputButtonState* newButtonState, bool32 isDown)
-{
-	newButtonState->EndedDown = isDown;
-	newButtonState->HalfTransitionCount = (oldButtonState->EndedDown != isDown) ? 1 : 0;
-};
-
-struct Win32Input
-{
-	XInputGetStateFunc* XInputGetStateDynamic;
-	XInputSetStateFunc* XInputSetStateDynamic;
 };
 
 struct OpenGLFunctions
@@ -145,7 +107,7 @@ struct Win32Renderer
 	RendererVertex TriangleVertices[AG_RENDERER_MAX_BUFFER_VERTICES];
 	uint32 TriangleVertexCount;
 
-	RendererDrawCommandList DrawCommandList;
+	DrawCommandList DrawCommandList;
 };
 
 struct Win32Platform
@@ -153,65 +115,60 @@ struct Win32Platform
 	Win32Game Game;
 	Win32Window Window;
 	Win32PerformanceCounter PerformanceCounter;
-	Win32Input Input;
 	Win32Renderer Renderer;
 };
 static Win32Platform* Platform;
 
-static void Win32LoadXInput(Win32Input* input)
+static void Win32ProcessGameInputButton(InputButtonState* oldButtonState,
+										InputButtonState* newButtonState, bool isDown)
 {
-	HMODULE xinputModule = LoadLibraryA("XInput1_4.dll");
-	if(!xinputModule)
-	{
-		xinputModule = LoadLibraryA("XInput1_3.dll");
-		if(!xinputModule)
-		{
-			xinputModule = LoadLibraryA("XInput1_2.dll");
-			if(!xinputModule)
-			{
-				xinputModule = LoadLibraryA("XInput1_1.dll");
-				if(!xinputModule)
-				{
-					xinputModule = LoadLibraryA("XInput9_1_0.dll");
-					if(!xinputModule)
-					{
-						input->XInputGetStateDynamic = XInputGetStateStub;
-						input->XInputSetStateDynamic = XInputSetStateStub;
-					}
-				}
-			}
-		}
-	}
+	newButtonState->EndedDown = isDown;
+	newButtonState->HalfTransitionCount = (oldButtonState->EndedDown != isDown) ? 1 : 0;
+};
 
-	input->XInputGetStateDynamic =
-		(XInputGetStateFunc*)GetProcAddress(xinputModule, "XInputGetState");
-	input->XInputSetStateDynamic =
-		(XInputSetStateFunc*)GetProcAddress(xinputModule, "XInputSetState");
-}
-
-static void* Win32GetOpenGLFunction(Win32Renderer* renderer, const char* name)
+static void* Win32GetOpenGLFunction(Win32Renderer* renderer, const char* funcName)
 {
-	void* funcAddress = (void*)wglGetProcAddress(name);
-	if(!funcAddress || ((iaddress)funcAddress == 1) || ((iaddress)funcAddress == 2) ||
-	   ((iaddress)funcAddress == 3) || ((iaddress)funcAddress == -1))
+	void* func = (void*)wglGetProcAddress(funcName);
+	if(!func || ((iaddress)func == 1) || ((iaddress)func == 2) || ((iaddress)func == 3) ||
+	   ((iaddress)func == -1))
 	{
 		if(!renderer->GLModule)
 		{
 			renderer->GLModule = LoadLibraryA("Opengl32.dll");
 			if(!renderer->GLModule)
 			{
-				// TODO(saeb): Handle.
 				return (nullptr);
 			}
 		}
 
-		funcAddress = (void*)GetProcAddress(renderer->GLModule, name);
+		func = (void*)GetProcAddress(renderer->GLModule, funcName);
 	}
 
-	return (funcAddress);
+	return (func);
 }
 
-static void Win32LoadOpenGLFunctions(Win32Renderer* renderer)
+#define AG_OPENGL_FUNCTIONS_CHECK(renderer)                                                        \
+	(renderer->GLFunctions.glClearBufferfv && renderer->GLFunctions.glClearBufferfi &&             \
+	 renderer->GLFunctions.glCreateVertexArrays && renderer->GLFunctions.glDeleteVertexArrays &&   \
+	 renderer->GLFunctions.glBindVertexArray && renderer->GLFunctions.glCreateBuffers &&           \
+	 renderer->GLFunctions.glDeleteBuffers && renderer->GLFunctions.glNamedBufferStorage &&        \
+	 renderer->GLFunctions.glNamedBufferSubData &&                                                 \
+	 renderer->GLFunctions.glVertexArrayVertexBuffer &&                                            \
+	 renderer->GLFunctions.glVertexArrayAttribFormat &&                                            \
+	 renderer->GLFunctions.glVertexArrayAttribBinding &&                                           \
+	 renderer->GLFunctions.glEnableVertexArrayAttrib && renderer->GLFunctions.glCreateShader &&    \
+	 renderer->GLFunctions.glDeleteShader && renderer->GLFunctions.glShaderSource &&               \
+	 renderer->GLFunctions.glCompileShader && renderer->GLFunctions.glAttachShader &&              \
+	 renderer->GLFunctions.glGetShaderiv && renderer->GLFunctions.glGetShaderInfoLog &&            \
+	 renderer->GLFunctions.glCreateProgram && renderer->GLFunctions.glDeleteProgram &&             \
+	 renderer->GLFunctions.glLinkProgram && renderer->GLFunctions.glUseProgram &&                  \
+	 renderer->GLFunctions.glCreateTextures && renderer->GLFunctions.glTextureStorage2D &&         \
+	 renderer->GLFunctions.glTextureSubImage2D &&                                                  \
+	 renderer->GLFunctions.glProgramUniformMatrix4fv &&                                            \
+	 renderer->GLFunctions.glProgramUniform1f && renderer->GLFunctions.glProgramUniform1i &&       \
+	 renderer->GLFunctions.glDrawArrays && renderer->GLFunctions.glViewport)
+
+static bool Win32LoadOpenGLFunctions(Win32Renderer* renderer)
 {
 	renderer->GLFunctions.glClearBufferfv =
 		(PFNGLCLEARBUFFERFVPROC)Win32GetOpenGLFunction(renderer, "glClearBufferfv");
@@ -282,10 +239,12 @@ static void Win32LoadOpenGLFunctions(Win32Renderer* renderer)
 		(PFNGLDRAWARRAYSPROC)Win32GetOpenGLFunction(renderer, "glDrawArrays");
 	renderer->GLFunctions.glViewport =
 		(PFNGLVIEWPORTPROC)Win32GetOpenGLFunction(renderer, "glViewport");
+
+	return (AG_OPENGL_FUNCTIONS_CHECK(renderer));
 }
 
-static bool32 Win32CreateOpenGLContext(Win32Window* window, Win32Renderer* renderer,
-									   HWND windowHandle)
+static bool Win32CreateOpenGLContext(Win32Window* window, Win32Renderer* renderer,
+									 HWND windowHandle)
 {
 	PIXELFORMATDESCRIPTOR desiredPixelFormat = {};
 	desiredPixelFormat.nSize = sizeof(PIXELFORMATDESCRIPTOR);
@@ -338,7 +297,7 @@ static bool32 Win32CreateOpenGLContext(Win32Window* window, Win32Renderer* rende
 #if AG_DEBUG
 		WGL_CONTEXT_FLAGS_ARB, (WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB | WGL_CONTEXT_DEBUG_BIT_ARB),
 #elif AG_RELEASE
-		WGL_CONTEXT_FLAGS_ARB, (WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB),
+		WGL_CONTEXT_FLAGS_ARB, WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB,
 #endif
 		0
 	};
@@ -353,18 +312,20 @@ static bool32 Win32CreateOpenGLContext(Win32Window* window, Win32Renderer* rende
 
 	PFNWGLSWAPINTERVALEXTPROC wglSwapIntervalEXT =
 		(PFNWGLSWAPINTERVALEXTPROC)Win32GetOpenGLFunction(renderer, "wglSwapIntervalEXT");
-
 	if(wglSwapIntervalEXT)
 	{
 		wglSwapIntervalEXT(1);
 	}
 
-	Win32LoadOpenGLFunctions(renderer);
+	if(!Win32LoadOpenGLFunctions(renderer))
+	{
+		return (false);
+	}
 
 	return (true);
 }
 
-static bool32 Win32ReadFile(const char* path, char* buffer, int32 size)
+static bool Win32ReadFile(const char* path, char* buffer, int32 size)
 {
 	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
 							  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
@@ -399,8 +360,8 @@ static bool32 Win32ReadFile(const char* path, char* buffer, int32 size)
 	return (true);
 }
 
-static bool32 Win32CreateRenderer(Win32Renderer* renderer, Win32Window* window,
-								  PlatformMemory* platformMemory)
+static bool Win32CreateRenderer(Win32Renderer* renderer, Win32Window* window,
+								PlatformMemory* platformMemory)
 {
 	renderer->GLFunctions.glCreateBuffers(1, &renderer->Buffer);
 	if(renderer->Buffer == 0)
@@ -495,7 +456,7 @@ static bool32 Win32CreateRenderer(Win32Renderer* renderer, Win32Window* window,
 	renderer->ClearColor = { { { 0.25f, 0.2f, 0.2f, 1.0f } } };
 
 	renderer->ViewProjectionMatrix = OrthographicMatrix(
-		0.0f, (real32)window->ClientAreaWidth, (real32)window->ClientAreaHeight, 0.0f, 0.0f, 1.0f);
+		0.0f, 0.0f, (real32)window->ClientAreaHeight, (real32)window->ClientAreaWidth, 0.0f, 1.0f);
 	renderer->GLFunctions.glProgramUniformMatrix4fv(renderer->ShaderProgram, 0, 1, GL_FALSE,
 													renderer->ViewProjectionMatrix.Data);
 
@@ -519,10 +480,10 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 	{
 		for(uint32 i = 0; i < renderer->DrawCommandList.Count; ++i)
 		{
-			RendererDrawCommand& command = renderer->DrawCommandList.Commands[i];
+			DrawCommand& command = renderer->DrawCommandList.Commands[i];
 			switch(command.Primitive)
 			{
-				case RENDERER_DRAW_PRIMITIVE_POINT:
+				case DRAW_COMMAND_PRIMITIVE_POINT:
 				{
 					RendererVertex vertex = {};
 					vertex.Position = command.Data.Point.Position;
@@ -532,7 +493,7 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 
 					break;
 				}
-				case RENDERER_DRAW_PRIMITIVE_LINE:
+				case DRAW_COMMAND_PRIMITIVE_LINE:
 				{
 					RendererVertex vertices[2] = {};
 					vertices[0].Position = command.Data.Line.Positions[0];
@@ -547,7 +508,7 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 
 					break;
 				}
-				case RENDERER_DRAW_PRIMITIVE_TRIANGLE:
+				case DRAW_COMMAND_PRIMITIVE_TRIANGLE:
 				{
 					RendererVertex vertices[3] = {};
 					vertices[0].Position = command.Data.Triangle.Positions[0];
@@ -564,7 +525,7 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 
 					break;
 				}
-				case RENDERER_DRAW_PRIMITIVE_QUAD:
+				case DRAW_COMMAND_PRIMITIVE_QUAD:
 				{
 					RendererVertex vertices[6] = {};
 					vertices[0].Position = command.Data.Quad.Positions[0];
@@ -637,33 +598,27 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 	SwapBuffers(window->DeviceContext);
 }
 
-static LRESULT CALLBACK Win32WindowProcedure(HWND handle, UINT message, WPARAM wParam,
+static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WPARAM wParam,
 											 LPARAM lParam)
 {
 	switch(message)
 	{
 		case WM_CREATE:
 		{
-			if(!Win32CreateOpenGLContext(&Platform->Window, &Platform->Renderer, handle))
+			if(!Win32CreateOpenGLContext(&Platform->Window, &Platform->Renderer, windowHandle))
 			{
 				return (-1);
 			}
 
 			Platform->Renderer.GLFunctions.glViewport(0, 0, Platform->Window.ClientAreaWidth,
 													  Platform->Window.ClientAreaHeight);
-			ShowWindow(handle, SW_SHOW);
+			ShowWindow(windowHandle, SW_SHOW);
 			Platform->Window.IsRunning = true;
 
 			return (0);
 		}
 
 		case WM_CLOSE:
-		{
-			PostQuitMessage(0);
-			return (0);
-		}
-
-		case WM_DESTROY:
 		{
 			PostQuitMessage(0);
 			return (0);
@@ -680,8 +635,8 @@ static LRESULT CALLBACK Win32WindowProcedure(HWND handle, UINT message, WPARAM w
 				Platform->Renderer.GLFunctions.glViewport(0, 0, Platform->Window.ClientAreaWidth,
 														  Platform->Window.ClientAreaHeight);
 				Platform->Renderer.ViewProjectionMatrix =
-					OrthographicMatrix(0.0f, (real32)Platform->Window.ClientAreaWidth,
-									   (real32)Platform->Window.ClientAreaHeight, 0.0f, 0.0f, 1.0f);
+					OrthographicMatrix(0.0f, 0.0f, (real32)Platform->Window.ClientAreaHeight,
+									   (real32)Platform->Window.ClientAreaWidth, 0.0f, 1.0f);
 				Platform->Renderer.GLFunctions.glProgramUniformMatrix4fv(
 					Platform->Renderer.ShaderProgram, 0, 1, GL_FALSE,
 					Platform->Renderer.ViewProjectionMatrix.Data);
@@ -691,23 +646,24 @@ static LRESULT CALLBACK Win32WindowProcedure(HWND handle, UINT message, WPARAM w
 		}
 	}
 
-	return (DefWindowProcA(handle, message, wParam, lParam));
+	return (DefWindowProcA(windowHandle, message, wParam, lParam));
 }
 
-static bool32 Win32CreateWindow(Win32Window* window, HINSTANCE instance, const char* title,
-								int32 width, int32 height)
+static bool Win32CreateWindow(Win32Window* window, HINSTANCE instance, const char* title,
+							  int32 width, int32 height)
 {
 	window->ClientAreaWidth = width;
 	window->ClientAreaHeight = height;
 
-	WNDCLASSA windowClass = {};
+	WNDCLASSEXA windowClass = {};
+	windowClass.cbSize = sizeof(WNDCLASSEXA);
 	windowClass.style = CS_OWNDC | CS_HREDRAW | CS_VREDRAW;
 	windowClass.lpfnWndProc = Win32WindowProcedure;
 	windowClass.hInstance = instance;
 	windowClass.hCursor = LoadCursorA(nullptr, IDC_ARROW);
 	windowClass.lpszClassName = "AfterglowWindowClass";
 
-	if(!RegisterClassA(&windowClass))
+	if(!RegisterClassExA(&windowClass))
 	{
 		return (false);
 	}
@@ -715,7 +671,9 @@ static bool32 Win32CreateWindow(Win32Window* window, HINSTANCE instance, const c
 	RECT rect = {};
 	rect.right = window->ClientAreaWidth;
 	rect.bottom = window->ClientAreaHeight;
+
 	DWORD style = WS_OVERLAPPEDWINDOW;
+
 	AdjustWindowRect(&rect, style, FALSE);
 
 	window->Handle = CreateWindowExA(0, "AfterglowWindowClass", title, style, CW_USEDEFAULT,
@@ -729,7 +687,7 @@ static bool32 Win32CreateWindow(Win32Window* window, HINSTANCE instance, const c
 	return (true);
 }
 
-static bool32 Win32GameDLLChanged(Win32Game* game)
+static bool Win32CheckGameDLL(Win32Game* game)
 {
 	WIN32_FILE_ATTRIBUTE_DATA gameDLLFileData = {};
 	if(!GetFileAttributesExA(game->DLLName, GetFileExInfoStandard, &gameDLLFileData))
@@ -771,7 +729,7 @@ static void Win32UnloadGame(Win32Game* game)
 	game->GameRender = GameRenderStub;
 }
 
-static void Win32ProcessPendingMessages(Win32Window* window, GameInput* input)
+static void Win32ProcessPendingMessages(Win32Window* window, Input* input)
 {
 	MSG message;
 	while(PeekMessageA(&message, nullptr, 0, 0, PM_REMOVE))
@@ -843,6 +801,8 @@ static void Win32ProcessPendingMessages(Win32Window* window, GameInput* input)
 
 					break;
 				}
+
+				break;
 			}
 
 			default:
@@ -856,24 +816,14 @@ static void Win32ProcessPendingMessages(Win32Window* window, GameInput* input)
 	}
 }
 
-int WINAPI WinMain(HINSTANCE instance, HINSTANCE previousInstance, PSTR commandLine,
-				   int showCommand)
+int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 {
-	(void)previousInstance;
-	(void)commandLine;
-	(void)showCommand;
-
-	LPVOID memoryDesiredBaseAddress = 0;
-#if AG_DEBUG
-	memoryDesiredBaseAddress = (LPVOID)AG_TERABYTES(1);
-#endif
-
-	LPVOID memoryBaseAddress = VirtualAlloc(memoryDesiredBaseAddress, AG_GIGABYTES(1),
-											MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
+	LPVOID memoryBaseAddress =
+		VirtualAlloc(0, AG_GIGABYTES(1), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 	if(!memoryBaseAddress)
 	{
 		MessageBoxA(nullptr, "You need at least 1GB of RAM to run this game.", "Afterglow",
-					MB_OK | MB_ICONERROR | MB_TOPMOST);
+					MB_TOPMOST | MB_OK | MB_ICONERROR);
 		return (-1);
 	}
 
@@ -882,17 +832,17 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previousInstance, PSTR commandL
 	InitializeMemory(&platformMemory, memoryBaseAddress, AG_MEGABYTES(16));
 	InitializeMemory(&gameMemory, (void*)((uaddress)memoryBaseAddress + platformMemory.Size),
 					 AG_MEGABYTES(1008));
-
 	Platform =
 		(Win32Platform*)PushMemory(&platformMemory, sizeof(Win32Platform), alignof(Win32Platform));
-	if(!Platform)
+
+	QueryPerformanceFrequency(&Platform->PerformanceCounter.Frequency);
+
+	if(!Win32CreateWindow(&Platform->Window, instance, "Afterglow", 1280, 720))
 	{
 		return (-1);
 	}
 
-	if(!Win32CreateWindow(&Platform->Window, instance, "Afterglow", 1280, 720) ||
-	   !QueryPerformanceFrequency(&Platform->PerformanceCounter.Frequency) ||
-	   !Win32CreateRenderer(&Platform->Renderer, &Platform->Window, &platformMemory))
+	if(!Win32CreateRenderer(&Platform->Renderer, &Platform->Window, &platformMemory))
 	{
 		return (-1);
 	}
@@ -902,56 +852,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE previousInstance, PSTR commandL
 	Platform->Game.GameUpdate = GameUpdateStub;
 	Platform->Game.GameRender = GameRenderStub;
 
-	Win32LoadXInput(&Platform->Input);
-
-	GameInput oldGameInput = {};
-
+	Input oldGameInput = {};
 	while(Platform->Window.IsRunning)
 	{
-		GameInput newGameInput = oldGameInput;
+		Input newGameInput = oldGameInput;
 		Win32ProcessPendingMessages(&Platform->Window, &newGameInput);
 
-		if(!Platform->Window.IsRunning)
-		{
-			break;
-		}
-
-		if(Win32GameDLLChanged(&Platform->Game))
+		if(Win32CheckGameDLL(&Platform->Game))
 		{
 			Win32UnloadGame(&Platform->Game);
 			Win32LoadGame(&Platform->Game);
-		}
-
-		uint32 controllerCount = XUSER_MAX_COUNT;
-		uint32 supportedControllerCount = (AG_ARRAY_COUNT(newGameInput.Controllers) - 1);
-		if(controllerCount > supportedControllerCount)
-		{
-			controllerCount = supportedControllerCount;
-		}
-
-		for(DWORD controllerIndex = 0; controllerIndex < controllerCount; ++controllerIndex)
-		{
-			XINPUT_STATE controllerState;
-			if(Platform->Input.XInputGetStateDynamic(controllerIndex, &controllerState) ==
-			   ERROR_SUCCESS)
-			{
-				XINPUT_GAMEPAD* gamepad = &controllerState.Gamepad;
-				GameInputController* oldController = &oldGameInput.Controllers[controllerIndex + 1];
-				GameInputController* newController = &newGameInput.Controllers[controllerIndex + 1];
-
-				Win32ProcessXInputButton(&oldController->MoveUp, &newController->MoveUp,
-										 (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_UP));
-				Win32ProcessXInputButton(&oldController->MoveDown, &newController->MoveDown,
-										 (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_DOWN));
-				Win32ProcessXInputButton(&oldController->MoveLeft, &newController->MoveLeft,
-										 (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_LEFT));
-				Win32ProcessXInputButton(&oldController->MoveRight, &newController->MoveRight,
-										 (gamepad->wButtons & XINPUT_GAMEPAD_DPAD_RIGHT));
-			}
-			else
-			{
-				// NOTE(saeb): Controller is not connected.
-			}
 		}
 
 		Platform->Game.GameUpdate(&gameMemory, &newGameInput);
