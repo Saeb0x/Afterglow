@@ -7,8 +7,6 @@
 #include "GL/glext.h"
 #include "GL/wglext.h"
 
-#define AG_ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
-
 typedef void GameUpdateFunc(GameMemory*, Input*);
 static void GameUpdateStub(GameMemory*, Input*)
 {
@@ -86,7 +84,12 @@ struct RendererVertex
 	Vector4 Color;
 };
 
-#define AG_RENDERER_MAX_BUFFER_VERTICES 16384
+#define AG_RENDERER_MAX_POINTS 1024
+#define AG_RENDERER_POINTS_BUFFER_MAX_VERTICES (AG_RENDERER_MAX_POINTS * 1)
+#define AG_RENDERER_MAX_LINES 1024
+#define AG_RENDERER_LINES_BUFFER_MAX_VERTICES (AG_RENDERER_MAX_LINES * 2)
+#define AG_RENDERER_MAX_QUADS 1024
+#define AG_RENDERER_QUADS_BUFFER_MAX_VERTICES (AG_RENDERER_MAX_QUADS * 6)
 struct Win32Renderer
 {
 	HMODULE GLModule;
@@ -98,14 +101,14 @@ struct Win32Renderer
 	Vector4 ClearColor;
 	Matrix4 ViewProjectionMatrix;
 
-	RendererVertex PointVertices[AG_RENDERER_MAX_BUFFER_VERTICES];
-	uint32 PointVertexCount;
+	RendererVertex PointVertices[AG_RENDERER_POINTS_BUFFER_MAX_VERTICES];
+	uint16 PointVertexCount;
 
-	RendererVertex LineVertices[AG_RENDERER_MAX_BUFFER_VERTICES];
-	uint32 LineVertexCount;
+	RendererVertex LineVertices[AG_RENDERER_LINES_BUFFER_MAX_VERTICES];
+	uint16 LineVertexCount;
 
-	RendererVertex TriangleVertices[AG_RENDERER_MAX_BUFFER_VERTICES];
-	uint32 TriangleVertexCount;
+	RendererVertex QuadVertices[AG_RENDERER_QUADS_BUFFER_MAX_VERTICES];
+	uint16 QuadVertexCount;
 
 	DrawCommandList DrawCommandList;
 };
@@ -370,8 +373,11 @@ static bool Win32CreateRenderer(Win32Renderer* renderer, Win32Window* window,
 	}
 
 	renderer->GLFunctions.glNamedBufferStorage(
-		renderer->Buffer, (3 * AG_RENDERER_MAX_BUFFER_VERTICES * sizeof(RendererVertex)), nullptr,
-		GL_DYNAMIC_STORAGE_BIT);
+		renderer->Buffer,
+		((AG_RENDERER_POINTS_BUFFER_MAX_VERTICES + AG_RENDERER_LINES_BUFFER_MAX_VERTICES +
+		  AG_RENDERER_QUADS_BUFFER_MAX_VERTICES) *
+		 sizeof(RendererVertex)),
+		nullptr, GL_DYNAMIC_STORAGE_BIT);
 
 	renderer->GLFunctions.glCreateVertexArrays(1, &renderer->VertexArray);
 	if(renderer->VertexArray == 0)
@@ -467,7 +473,7 @@ static void Win32BeginRenderer(Win32Renderer* renderer)
 {
 	renderer->PointVertexCount = 0;
 	renderer->LineVertexCount = 0;
-	renderer->TriangleVertexCount = 0;
+	renderer->QuadVertexCount = 0;
 	renderer->DrawCommandList.Count = 0;
 
 	renderer->GLFunctions.glClearBufferfv(GL_COLOR, 0, renderer->ClearColor.Data);
@@ -478,14 +484,14 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 {
 	if(renderer->DrawCommandList.Count > 0)
 	{
-		for(uint32 i = 0; i < renderer->DrawCommandList.Count; ++i)
+		for(uint16 i = 0; i < renderer->DrawCommandList.Count; ++i)
 		{
 			DrawCommand& command = renderer->DrawCommandList.Commands[i];
 			switch(command.Primitive)
 			{
 				case DRAW_COMMAND_PRIMITIVE_POINT:
 				{
-					RendererVertex vertex = {};
+					RendererVertex vertex;
 					vertex.Position = command.Data.Point.Position;
 					vertex.Color = command.Data.Point.Color;
 
@@ -495,39 +501,22 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 				}
 				case DRAW_COMMAND_PRIMITIVE_LINE:
 				{
-					RendererVertex vertices[2] = {};
+					RendererVertex vertices[2];
 					vertices[0].Position = command.Data.Line.Positions[0];
 					vertices[0].Color = command.Data.Line.Color;
 					vertices[1].Position = command.Data.Line.Positions[1];
 					vertices[1].Color = command.Data.Line.Color;
 
-					for(uint32 j = 0; j < 2; ++j)
+					for(uint8 j = 0; j < 2; ++j)
 					{
 						renderer->LineVertices[renderer->LineVertexCount++] = vertices[j];
 					}
 
 					break;
 				}
-				case DRAW_COMMAND_PRIMITIVE_TRIANGLE:
-				{
-					RendererVertex vertices[3] = {};
-					vertices[0].Position = command.Data.Triangle.Positions[0];
-					vertices[0].Color = command.Data.Triangle.Color;
-					vertices[1].Position = command.Data.Triangle.Positions[1];
-					vertices[1].Color = command.Data.Triangle.Color;
-					vertices[2].Position = command.Data.Triangle.Positions[2];
-					vertices[2].Color = command.Data.Triangle.Color;
-
-					for(uint32 j = 0; j < 3; ++j)
-					{
-						renderer->TriangleVertices[renderer->TriangleVertexCount++] = vertices[j];
-					}
-
-					break;
-				}
 				case DRAW_COMMAND_PRIMITIVE_QUAD:
 				{
-					RendererVertex vertices[6] = {};
+					RendererVertex vertices[6];
 					vertices[0].Position = command.Data.Quad.Positions[0];
 					vertices[0].Color = command.Data.Quad.Color;
 					vertices[1].Position = command.Data.Quad.Positions[1];
@@ -541,9 +530,9 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 					vertices[5].Position = command.Data.Quad.Positions[5];
 					vertices[5].Color = command.Data.Quad.Color;
 
-					for(uint32 j = 0; j < 6; ++j)
+					for(uint8 j = 0; j < 6; ++j)
 					{
-						renderer->TriangleVertices[renderer->TriangleVertexCount++] = vertices[j];
+						renderer->QuadVertices[renderer->QuadVertexCount++] = vertices[j];
 					}
 
 					break;
@@ -565,12 +554,12 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 				renderer->LineVertexCount * sizeof(RendererVertex), renderer->LineVertices);
 		}
 
-		if(renderer->TriangleVertexCount > 0)
+		if(renderer->QuadVertexCount > 0)
 		{
 			renderer->GLFunctions.glNamedBufferSubData(
 				renderer->Buffer,
 				(renderer->PointVertexCount + renderer->LineVertexCount) * sizeof(RendererVertex),
-				renderer->TriangleVertexCount * sizeof(RendererVertex), renderer->TriangleVertices);
+				renderer->QuadVertexCount * sizeof(RendererVertex), renderer->QuadVertices);
 		}
 
 		renderer->GLFunctions.glBindVertexArray(renderer->VertexArray);
@@ -587,11 +576,11 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 											   renderer->LineVertexCount);
 		}
 
-		if(renderer->TriangleVertexCount > 0)
+		if(renderer->QuadVertexCount > 0)
 		{
 			renderer->GLFunctions.glDrawArrays(
 				GL_TRIANGLES, renderer->PointVertexCount + renderer->LineVertexCount,
-				renderer->TriangleVertexCount);
+				renderer->QuadVertexCount);
 		}
 	}
 

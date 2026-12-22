@@ -21,15 +21,14 @@ struct InputController
 
 struct Input
 {
-	// NOTE(saeb): One keyboard + One gamepad.
-	InputController Controllers[2];
+	// NOTE(saeb): One keyboard/gamepad.
+	InputController Controllers[1];
 };
 
 enum DrawCommandPrimitive
 {
 	DRAW_COMMAND_PRIMITIVE_POINT,
 	DRAW_COMMAND_PRIMITIVE_LINE,
-	DRAW_COMMAND_PRIMITIVE_TRIANGLE,
 	DRAW_COMMAND_PRIMITIVE_QUAD
 };
 
@@ -53,12 +52,6 @@ struct DrawCommand
 
 		struct
 		{
-			Vector2 Positions[3];
-			Vector4 Color;
-		} Triangle;
-
-		struct
-		{
 			Vector2 Positions[6];
 			Vector4 Color;
 		} Quad;
@@ -66,11 +59,10 @@ struct DrawCommand
 	} Data;
 };
 
-#define AG_RENDERER_MAX_DRAW_COMMANDS 1024
 struct DrawCommandList
 {
-	DrawCommand Commands[AG_RENDERER_MAX_DRAW_COMMANDS];
-	uint32 Count;
+	DrawCommand Commands[3072];
+	uint16 Count;
 };
 
 #define AG_DRAW_SPRITE(drawCommandList, position, size, color)                                     \
@@ -92,7 +84,7 @@ struct DrawCommandList
 
 inline void PushDrawCommandList(DrawCommandList* drawCommandList, const DrawCommand& drawCommand)
 {
-	if(drawCommandList->Count >= AG_RENDERER_MAX_DRAW_COMMANDS)
+	if(drawCommandList->Count >= 3072)
 	{
 		return;
 	}
