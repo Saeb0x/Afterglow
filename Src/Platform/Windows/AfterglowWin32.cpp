@@ -697,8 +697,8 @@ static void Win32LoadGame(Win32Game* game)
 	game->LastWriteTime = gameDLLFileData.ftLastWriteTime;
 
 	CopyFileA(game->DLLName, game->DLLTempName, FALSE);
-	game->Module = LoadLibraryA(game->DLLTempName);
 
+	game->Module = LoadLibraryA(game->DLLTempName);
 	if(game->Module)
 	{
 		game->GameUpdate = (GameUpdateFunc*)GetProcAddress(game->Module, "GameUpdate");
@@ -821,25 +821,20 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	InitializeMemory(&platformMemory, memoryBaseAddress, AG_MEGABYTES(16));
 	InitializeMemory(&gameMemory, (void*)((uaddress)memoryBaseAddress + platformMemory.Size),
 					 AG_MEGABYTES(1008));
+
 	Platform =
 		(Win32Platform*)PushMemory(&platformMemory, sizeof(Win32Platform), alignof(Win32Platform));
 
 	QueryPerformanceFrequency(&Platform->PerformanceCounter.Frequency);
 
-	if(!Win32CreateWindow(&Platform->Window, instance, "Afterglow", 1280, 720))
-	{
-		return (-1);
-	}
-
-	if(!Win32CreateRenderer(&Platform->Renderer, &Platform->Window, &platformMemory))
+	if(!Win32CreateWindow(&Platform->Window, instance, "Afterglow", 1280, 720) ||
+	   !Win32CreateRenderer(&Platform->Renderer, &Platform->Window, &platformMemory))
 	{
 		return (-1);
 	}
 
 	Platform->Game.DLLName = "AfterglowGame.dll";
 	Platform->Game.DLLTempName = "AfterglowGameTemp.dll";
-	Platform->Game.GameUpdate = GameUpdateStub;
-	Platform->Game.GameRender = GameRenderStub;
 
 	Input oldGameInput = {};
 	while(Platform->Window.IsRunning)

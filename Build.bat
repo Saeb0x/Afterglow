@@ -43,8 +43,6 @@ if "%BUILD%"=="Debug" (
 ) else (
 	echo [Afterglow] Compiling and linking [Release]...
 
-	del *.pdb >nul 2>&1
-
 	cl %COMMON_COMPILE_FLAGS% /MT /O2 %COMMON_MACROS% /DAG_RELEASE=1 /LD ^
 	%COMMON_INCLUDES% ^
 	"%~dp0Src\Afterglow.cpp" ^
