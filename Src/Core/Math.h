@@ -98,6 +98,6 @@ inline Matrix4 OrthographicMatrix(real32 top, real32 left, real32 bottom, real32
 	orthographicMatrix.Data[15] = 1.0f;
 
 	return (orthographicMatrix);
-};
+}
 
 #endif

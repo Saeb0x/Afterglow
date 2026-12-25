@@ -30,7 +30,7 @@ inline void InitializeMemory(MemoryArena* arena, void* baseAddress, uint64 size)
 	arena->Size = size;
 	arena->Used = 0;
 	arena->SnapshotCount = 0;
-};
+}
 
 inline void ResetMemory(MemoryArena* arena)
 {

@@ -3,9 +3,12 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <GameInput.h>
 #include "GL/glcorearb.h"
 #include "GL/glext.h"
 #include "GL/wglext.h"
+
+#define AG_ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
 typedef void GameUpdateFunc(GameMemory*, Input*);
 static void GameUpdateStub(GameMemory*, Input*)
@@ -27,6 +30,112 @@ struct Win32Game
 	GameRenderFunc* GameRender;
 };
 
+typedef HRESULT WINAPI GameInputCreateFunc(IGameInput**);
+
+struct Win32Input
+{
+	HMODULE GameInputModule;
+	IGameInput* GameInput;
+	IGameInputDevice* Gamepad;
+};
+
+static void Win32InitGameInput(Win32Input* input)
+{
+	input->GameInputModule = LoadLibraryExA("GameInput.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+	if(!input->GameInputModule)
+	{
+		return;
+	}
+
+	GameInputCreateFunc* GameInputCreateDynamic =
+		(GameInputCreateFunc*)GetProcAddress(input->GameInputModule, "GameInputCreate");
+	if(!GameInputCreateDynamic)
+	{
+		FreeLibrary(input->GameInputModule);
+		input->GameInputModule = nullptr;
+		return;
+	}
+
+	HRESULT hr = GameInputCreateDynamic(&input->GameInput);
+	if(FAILED(hr) || !input->GameInput)
+	{
+		if(input->GameInput)
+		{
+			input->GameInput->Release();
+			input->GameInput = nullptr;
+		}
+
+		FreeLibrary(input->GameInputModule);
+		input->GameInputModule = nullptr;
+	}
+}
+
+static void Win32InputProcessButton(InputButtonState* buttonState, bool isDown)
+{
+	if(buttonState->EndedDown != isDown)
+	{
+		buttonState->EndedDown = isDown;
+		++buttonState->HalfTransitionCount;
+	}
+}
+
+static void Win32InputRelease(InputController* controller)
+{
+	Win32InputProcessButton(&controller->MoveUp, false);
+	Win32InputProcessButton(&controller->MoveDown, false);
+	Win32InputProcessButton(&controller->MoveLeft, false);
+	Win32InputProcessButton(&controller->MoveRight, false);
+}
+
+static void Win32InputResetHalfTransitionCount(InputController* controller)
+{
+	controller->MoveUp.HalfTransitionCount = 0;
+	controller->MoveDown.HalfTransitionCount = 0;
+	controller->MoveLeft.HalfTransitionCount = 0;
+	controller->MoveRight.HalfTransitionCount = 0;
+}
+
+static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
+{
+	if(input->GameInput)
+	{
+		IGameInputReading* reading;
+		if(SUCCEEDED(
+			   input->GameInput->GetCurrentReading(GameInputKindGamepad, input->Gamepad, &reading)))
+		{
+			if(!input->Gamepad)
+			{
+				reading->GetDevice(&input->Gamepad);
+			}
+
+			GameInputGamepadState state;
+			reading->GetGamepadState(&state);
+			reading->Release();
+
+			Win32InputProcessButton(&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD].MoveUp,
+									((state.buttons & GameInputGamepadDPadUp) != 0));
+			Win32InputProcessButton(&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD].MoveDown,
+									((state.buttons & GameInputGamepadDPadDown) != 0));
+			Win32InputProcessButton(&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD].MoveLeft,
+									((state.buttons & GameInputGamepadDPadLeft) != 0));
+			Win32InputProcessButton(
+				&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD].MoveRight,
+				((state.buttons & GameInputGamepadDPadRight) != 0));
+		}
+		else
+		{
+			// NOTE(saeb): The gamepad isn't or no longer connected.
+			if(input->Gamepad)
+			{
+				input->Gamepad->Release();
+				input->Gamepad = nullptr;
+
+				Win32InputRelease(&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD]);
+			}
+		}
+	}
+}
+
 struct Win32Window
 {
 	HWND Handle;
@@ -35,6 +144,7 @@ struct Win32Window
 	int32 ClientAreaWidth;
 	int32 ClientAreaHeight;
 	bool IsRunning;
+	bool ReleaseInput;
 };
 
 struct Win32PerformanceCounter
@@ -116,18 +226,12 @@ struct Win32Renderer
 struct Win32Platform
 {
 	Win32Game Game;
+	Win32Input Input;
 	Win32Window Window;
 	Win32PerformanceCounter PerformanceCounter;
 	Win32Renderer Renderer;
 };
 static Win32Platform* Platform;
-
-static void Win32ProcessGameInputButton(InputButtonState* oldButtonState,
-										InputButtonState* newButtonState, bool isDown)
-{
-	newButtonState->EndedDown = isDown;
-	newButtonState->HalfTransitionCount = (oldButtonState->EndedDown != isDown) ? 1 : 0;
-};
 
 static void* Win32GetOpenGLFunction(Win32Renderer* renderer, const char* funcName)
 {
@@ -467,7 +571,7 @@ static bool Win32CreateRenderer(Win32Renderer* renderer, Win32Window* window,
 													renderer->ViewProjectionMatrix.Data);
 
 	return (true);
-};
+}
 
 static void Win32BeginRenderer(Win32Renderer* renderer)
 {
@@ -499,6 +603,7 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 
 					break;
 				}
+
 				case DRAW_COMMAND_PRIMITIVE_LINE:
 				{
 					RendererVertex vertices[2];
@@ -514,6 +619,7 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 
 					break;
 				}
+
 				case DRAW_COMMAND_PRIMITIVE_QUAD:
 				{
 					RendererVertex vertices[6];
@@ -610,6 +716,7 @@ static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WP
 		case WM_CLOSE:
 		{
 			PostQuitMessage(0);
+
 			return (0);
 		}
 
@@ -630,6 +737,14 @@ static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WP
 					Platform->Renderer.ShaderProgram, 0, 1, GL_FALSE,
 					Platform->Renderer.ViewProjectionMatrix.Data);
 			}
+
+			return (0);
+		}
+
+		case WM_KILLFOCUS:
+		case WM_ENTERSIZEMOVE:
+		{
+			Platform->Window.ReleaseInput = true;
 
 			return (0);
 		}
@@ -718,7 +833,7 @@ static void Win32UnloadGame(Win32Game* game)
 	game->GameRender = GameRenderStub;
 }
 
-static void Win32ProcessPendingMessages(Win32Window* window, Input* input)
+static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 {
 	MSG message;
 	while(PeekMessageA(&message, nullptr, 0, 0, PM_REMOVE))
@@ -728,9 +843,8 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* input)
 			case WM_QUIT:
 			{
 				window->IsRunning = false;
-
 				break;
-			};
+			}
 
 			case WM_SYSKEYUP:
 			case WM_SYSKEYDOWN:
@@ -738,56 +852,50 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* input)
 			case WM_KEYUP:
 			{
 				uint32 virtualKey = (uint32)message.wParam;
-				bool wasDown = (message.lParam & (1u << 30)) != 0;
 				bool isDown = (message.lParam & (1u << 31)) == 0;
 
-				if(isDown != wasDown)
+				switch(virtualKey)
 				{
-					switch(virtualKey)
+					case 'W':
+					case VK_UP:
 					{
-						case 'W':
-						case VK_UP:
-						{
-							input->Controllers[0].MoveUp.EndedDown = isDown;
-							++input->Controllers[0].MoveUp.HalfTransitionCount;
+						Win32InputProcessButton(
+							&gameInput->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD].MoveUp, isDown);
+						break;
+					}
 
-							break;
-						};
+					case 'S':
+					case VK_DOWN:
+					{
+						Win32InputProcessButton(
+							&gameInput->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD].MoveDown,
+							isDown);
+						break;
+					}
 
-						case 'S':
-						case VK_DOWN:
-						{
-							input->Controllers[0].MoveDown.EndedDown = isDown;
-							++input->Controllers[0].MoveDown.HalfTransitionCount;
+					case 'A':
+					case VK_LEFT:
+					{
+						Win32InputProcessButton(
+							&gameInput->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD].MoveLeft,
+							isDown);
+						break;
+					}
 
-							break;
-						};
-
-						case 'A':
-						case VK_LEFT:
-						{
-							input->Controllers[0].MoveLeft.EndedDown = isDown;
-							++input->Controllers[0].MoveLeft.HalfTransitionCount;
-
-							break;
-						};
-
-						case 'D':
-						case VK_RIGHT:
-						{
-							input->Controllers[0].MoveRight.EndedDown = isDown;
-							++input->Controllers[0].MoveRight.HalfTransitionCount;
-
-							break;
-						};
+					case 'D':
+					case VK_RIGHT:
+					{
+						Win32InputProcessButton(
+							&gameInput->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD].MoveRight,
+							isDown);
+						break;
 					}
 				}
 
 				bool altKeyWasDown = (message.lParam & (1 << 29)) != 0;
-				if(((virtualKey == VK_F4) && altKeyWasDown))
+				if((virtualKey == VK_F4) && altKeyWasDown)
 				{
 					window->IsRunning = false;
-
 					break;
 				}
 
@@ -825,6 +933,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Platform =
 		(Win32Platform*)PushMemory(&platformMemory, sizeof(Win32Platform), alignof(Win32Platform));
 
+	Platform->Game.DLLName = "AfterglowGame.dll";
+	Platform->Game.DLLTempName = "AfterglowGameTemp.dll";
+
 	QueryPerformanceFrequency(&Platform->PerformanceCounter.Frequency);
 
 	if(!Win32CreateWindow(&Platform->Window, instance, "Afterglow", 1280, 720) ||
@@ -833,14 +944,26 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 		return (-1);
 	}
 
-	Platform->Game.DLLName = "AfterglowGame.dll";
-	Platform->Game.DLLTempName = "AfterglowGameTemp.dll";
+	Win32InitGameInput(&Platform->Input);
 
-	Input oldGameInput = {};
+	Input gameInput = {};
 	while(Platform->Window.IsRunning)
 	{
-		Input newGameInput = oldGameInput;
-		Win32ProcessPendingMessages(&Platform->Window, &newGameInput);
+		Win32InputResetHalfTransitionCount(&gameInput.Controllers[INPUT_CONTROLLER_KIND_KEYBOARD]);
+		Win32InputResetHalfTransitionCount(&gameInput.Controllers[INPUT_CONTROLLER_KIND_GAMEPAD]);
+
+		Win32ProcessPendingMessages(&Platform->Window, &gameInput);
+
+		if(Platform->Window.ReleaseInput)
+		{
+			Win32InputRelease(&gameInput.Controllers[INPUT_CONTROLLER_KIND_KEYBOARD]);
+			Win32InputRelease(&gameInput.Controllers[INPUT_CONTROLLER_KIND_GAMEPAD]);
+			Platform->Window.ReleaseInput = false;
+		}
+		else if(GetFocus() == Platform->Window.Handle)
+		{
+			Win32InputPollGamepad(&Platform->Input, &gameInput);
+		}
 
 		if(Win32CheckGameDLL(&Platform->Game))
 		{
@@ -848,13 +971,11 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 			Win32LoadGame(&Platform->Game);
 		}
 
-		Platform->Game.GameUpdate(&gameMemory, &newGameInput);
+		Platform->Game.GameUpdate(&gameMemory, &gameInput);
 
 		Win32BeginRenderer(&Platform->Renderer);
 		Platform->Game.GameRender(&gameMemory, &Platform->Renderer.DrawCommandList);
 		Win32EndRenderer(&Platform->Renderer, &Platform->Window);
-
-		oldGameInput = newGameInput;
 	}
 
 	return (0);

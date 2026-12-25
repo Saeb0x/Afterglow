@@ -2,6 +2,23 @@
 
 #define PLAYER_SPEED 10.0f
 
+static bool InputButtonPressed(InputButtonState* state)
+{
+	return ((state->HalfTransitionCount >= 2) ||
+			(state->EndedDown && state->HalfTransitionCount == 1));
+}
+
+static bool InputButtonReleased(InputButtonState* state)
+{
+	return ((state->HalfTransitionCount >= 2) ||
+			(!state->EndedDown && state->HalfTransitionCount == 1));
+}
+
+static bool InputButtonHeld(InputButtonState* state)
+{
+	return (state->EndedDown);
+}
+
 struct Player
 {
 	Vector2 Position;
@@ -41,7 +58,10 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			gameState->IsInitialized = true;
 		}
 
-		if(input->Controllers[0].MoveUp.EndedDown || input->Controllers[1].MoveUp.EndedDown)
+		InputController* keyboard = &input->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD];
+		InputController* gamepad = &input->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD];
+
+		if(InputButtonHeld(&keyboard->MoveUp) || InputButtonHeld(&gamepad->MoveUp))
 		{
 			if(player->Position.Y >= 0.0f)
 			{
@@ -53,7 +73,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 		}
 
-		if(input->Controllers[0].MoveDown.EndedDown || input->Controllers[1].MoveDown.EndedDown)
+		if(InputButtonHeld(&keyboard->MoveDown) || InputButtonHeld(&gamepad->MoveDown))
 		{
 			if(player->Position.Y + player->Size.Y <= 720.0f)
 			{
@@ -65,7 +85,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 		}
 
-		if(input->Controllers[0].MoveLeft.EndedDown || input->Controllers[1].MoveLeft.EndedDown)
+		if(InputButtonHeld(&keyboard->MoveLeft) || InputButtonHeld(&gamepad->MoveLeft))
 		{
 			if(player->Position.X >= 0.0f)
 			{
@@ -77,7 +97,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 		}
 
-		if(input->Controllers[0].MoveRight.EndedDown || input->Controllers[1].MoveRight.EndedDown)
+		if(InputButtonHeld(&keyboard->MoveRight) || InputButtonHeld(&gamepad->MoveRight))
 		{
 			if(player->Position.X + player->Size.X <= 1280.0f)
 			{

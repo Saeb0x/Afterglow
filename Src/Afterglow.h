@@ -19,10 +19,16 @@ struct InputController
 	InputButtonState MoveRight;
 };
 
+enum InputControllerKind
+{
+	INPUT_CONTROLLER_KIND_KEYBOARD,
+	INPUT_CONTROLLER_KIND_GAMEPAD
+};
+
 struct Input
 {
-	// NOTE(saeb): One keyboard/gamepad.
-	InputController Controllers[1];
+	// NOTE(saeb): One keyboard + one gamepad.
+	InputController Controllers[2];
 };
 
 enum DrawCommandPrimitive
