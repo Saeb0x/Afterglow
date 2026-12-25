@@ -30,9 +30,11 @@ struct GameState
 {
 	bool IsInitialized;
 	Player PlayerOne;
+	bool WasHittingBoundary;
+	uint32 RumbleFrames;
 };
 
-extern "C" void GameUpdate(GameMemory* memory, Input* input)
+extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 {
 	GameState* gameState = nullptr;
 	if(memory->Used == 0)
@@ -54,12 +56,16 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			player->Size.X = 100.0f;
 			player->Size.Y = 100.0f;
 			player->Color = { { { 0.75f, 0.87f, 1.0f, 1.0f } } };
+			gameState->WasHittingBoundary = false;
+			gameState->RumbleFrames = 0;
 
 			gameState->IsInitialized = true;
 		}
 
 		InputKeyboard* keyboard = &input->Keyboard;
 		InputGamepad* gamepad = &input->Gamepad;
+
+		bool hitBoundary = false;
 
 		if(InputButtonHeld(&keyboard->Keys[KEY_W]) || InputButtonHeld(&keyboard->Keys[KEY_UP]) ||
 		   InputButtonHeld(&gamepad->Buttons[BUTTON_DPAD_UP]))
@@ -70,6 +76,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 			else
 			{
+				hitBoundary = true;
 				player->Color = { { { 1.0f, 0.0f, 0.0f, 1.0f } } };
 			}
 		}
@@ -83,6 +90,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 			else
 			{
+				hitBoundary = true;
 				player->Color = { { { 1.0f, 0.0f, 0.0f, 1.0f } } };
 			}
 		}
@@ -96,6 +104,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 			else
 			{
+				hitBoundary = true;
 				player->Color = { { { 0.0f, 1.0f, 0.0f, 1.0f } } };
 			}
 		}
@@ -109,8 +118,21 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 			else
 			{
+				hitBoundary = true;
 				player->Color = { { { 0.0f, 1.0f, 0.0f, 1.0f } } };
 			}
+		}
+
+		if(hitBoundary && !gameState->WasHittingBoundary)
+		{
+			gameState->RumbleFrames = 20;
+		}
+		gameState->WasHittingBoundary = hitBoundary;
+
+		if(gameState->RumbleFrames > 0)
+		{
+			output->RumbleLow = 0.5f;
+			--gameState->RumbleFrames;
 		}
 	}
 }

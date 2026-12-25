@@ -10,8 +10,8 @@
 
 #define AG_ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
 
-typedef void GameUpdateFunc(GameMemory*, Input*);
-static void GameUpdateStub(GameMemory*, Input*)
+typedef void GameUpdateFunc(GameMemory*, Input*, Output*);
+static void GameUpdateStub(GameMemory*, Input*, Output*)
 {
 }
 
@@ -37,6 +37,8 @@ struct Win32Input
 	HMODULE GameInputModule;
 	IGameInput* GameInput;
 	IGameInputDevice* Gamepad;
+	real32 RumbleLow;
+	real32 RumbleHigh;
 };
 
 static Key Win32InputTranslateKey(uint32 virtualKey)
@@ -183,6 +185,20 @@ static void Win32InputReleaseGamepad(InputGamepad* gamepad)
 	gamepad->RightTrigger = 0.0f;
 }
 
+static void Win32InputSetRumble(Win32Input* input, real32 low, real32 high)
+{
+	if(input->Gamepad && ((input->RumbleLow != low) || (input->RumbleHigh != high)))
+	{
+		GameInputRumbleParams rumbleParams = {};
+		rumbleParams.lowFrequency = low;
+		rumbleParams.highFrequency = high;
+		input->Gamepad->SetRumbleState(&rumbleParams);
+
+		input->RumbleLow = low;
+		input->RumbleHigh = high;
+	}
+}
+
 static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 {
 	if(input->GameInput)
@@ -249,6 +265,8 @@ static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 				input->Gamepad = nullptr;
 
 				Win32InputReleaseGamepad(&gameInput->Gamepad);
+				input->RumbleLow = 0.0f;
+				input->RumbleHigh = 0.0f;
 			}
 		}
 	}
@@ -863,6 +881,7 @@ static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WP
 		case WM_ENTERSIZEMOVE:
 		{
 			Platform->Window.ReleaseInput = true;
+			Win32InputSetRumble(&Platform->Input, 0.0f, 0.0f);
 
 			return (0);
 		}
@@ -1058,7 +1077,14 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 			Win32LoadGame(&Platform->Game);
 		}
 
-		Platform->Game.GameUpdate(&gameMemory, &gameInput);
+		Output output = {};
+		Platform->Game.GameUpdate(&gameMemory, &gameInput, &output);
+
+		if(GetFocus() != Platform->Window.Handle)
+		{
+			output = {};
+		}
+		Win32InputSetRumble(&Platform->Input, output.RumbleLow, output.RumbleHigh);
 
 		Win32BeginRenderer(&Platform->Renderer);
 		Platform->Game.GameRender(&gameMemory, &Platform->Renderer.DrawCommandList);

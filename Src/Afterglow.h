@@ -117,6 +117,13 @@ struct Input
 	InputGamepad Gamepad;
 };
 
+struct Output
+{
+	// NOTE(saeb): Heavy, slow motor or light, buzzy motor.
+	real32 RumbleLow;
+	real32 RumbleHigh;
+};
+
 enum DrawCommandPrimitive
 {
 	DRAW_COMMAND_PRIMITIVE_POINT,
