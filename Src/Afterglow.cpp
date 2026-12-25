@@ -2,19 +2,19 @@
 
 #define PLAYER_SPEED 10.0f
 
-static bool InputButtonPressed(InputButtonState* state)
+static bool InputButtonPressed(InputState* state)
 {
 	return ((state->HalfTransitionCount >= 2) ||
 			(state->EndedDown && state->HalfTransitionCount == 1));
 }
 
-static bool InputButtonReleased(InputButtonState* state)
+static bool InputButtonReleased(InputState* state)
 {
 	return ((state->HalfTransitionCount >= 2) ||
 			(!state->EndedDown && state->HalfTransitionCount == 1));
 }
 
-static bool InputButtonHeld(InputButtonState* state)
+static bool InputButtonHeld(InputState* state)
 {
 	return (state->EndedDown);
 }
@@ -58,10 +58,11 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			gameState->IsInitialized = true;
 		}
 
-		InputController* keyboard = &input->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD];
-		InputController* gamepad = &input->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD];
+		InputKeyboard* keyboard = &input->Keyboard;
+		InputGamepad* gamepad = &input->Gamepad;
 
-		if(InputButtonHeld(&keyboard->MoveUp) || InputButtonHeld(&gamepad->MoveUp))
+		if(InputButtonHeld(&keyboard->Keys[KEY_W]) || InputButtonHeld(&keyboard->Keys[KEY_UP]) ||
+		   InputButtonHeld(&gamepad->Buttons[BUTTON_DPAD_UP]))
 		{
 			if(player->Position.Y >= 0.0f)
 			{
@@ -73,7 +74,8 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 		}
 
-		if(InputButtonHeld(&keyboard->MoveDown) || InputButtonHeld(&gamepad->MoveDown))
+		if(InputButtonHeld(&keyboard->Keys[KEY_S]) || InputButtonHeld(&keyboard->Keys[KEY_DOWN]) ||
+		   InputButtonHeld(&gamepad->Buttons[BUTTON_DPAD_DOWN]))
 		{
 			if(player->Position.Y + player->Size.Y <= 720.0f)
 			{
@@ -85,7 +87,8 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 		}
 
-		if(InputButtonHeld(&keyboard->MoveLeft) || InputButtonHeld(&gamepad->MoveLeft))
+		if(InputButtonHeld(&keyboard->Keys[KEY_A]) || InputButtonHeld(&keyboard->Keys[KEY_LEFT]) ||
+		   InputButtonHeld(&gamepad->Buttons[BUTTON_DPAD_LEFT]))
 		{
 			if(player->Position.X >= 0.0f)
 			{
@@ -97,7 +100,8 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input)
 			}
 		}
 
-		if(InputButtonHeld(&keyboard->MoveRight) || InputButtonHeld(&gamepad->MoveRight))
+		if(InputButtonHeld(&keyboard->Keys[KEY_D]) || InputButtonHeld(&keyboard->Keys[KEY_RIGHT]) ||
+		   InputButtonHeld(&gamepad->Buttons[BUTTON_DPAD_RIGHT]))
 		{
 			if(player->Position.X + player->Size.X <= 1280.0f)
 			{

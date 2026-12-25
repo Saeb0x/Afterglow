@@ -5,30 +5,111 @@
 #include "Core/Math.h"
 #include "Core/Memory.h"
 
-struct InputButtonState
+struct InputState
 {
-	uint32 HalfTransitionCount;
+	uint8 HalfTransitionCount;
 	bool EndedDown;
 };
 
-struct InputController
+enum Key : uint8
 {
-	InputButtonState MoveUp;
-	InputButtonState MoveDown;
-	InputButtonState MoveLeft;
-	InputButtonState MoveRight;
+	KEY_NONE,
+
+	KEY_A,
+	KEY_B,
+	KEY_C,
+	KEY_D,
+	KEY_E,
+	KEY_F,
+	KEY_G,
+	KEY_H,
+	KEY_I,
+	KEY_J,
+	KEY_K,
+	KEY_L,
+	KEY_M,
+	KEY_N,
+	KEY_O,
+	KEY_P,
+	KEY_Q,
+	KEY_R,
+	KEY_S,
+	KEY_T,
+	KEY_U,
+	KEY_V,
+	KEY_W,
+	KEY_X,
+	KEY_Y,
+	KEY_Z,
+
+	KEY_0,
+	KEY_1,
+	KEY_2,
+	KEY_3,
+	KEY_4,
+	KEY_5,
+	KEY_6,
+	KEY_7,
+	KEY_8,
+	KEY_9,
+
+	KEY_UP,
+	KEY_DOWN,
+	KEY_LEFT,
+	KEY_RIGHT,
+
+	KEY_SPACE,
+	KEY_ENTER,
+	KEY_ESCAPE,
+	KEY_TAB,
+	KEY_BACKSPACE,
+	KEY_SHIFT,
+	KEY_CONTROL,
+	KEY_ALT,
+
+	KEY_COUNT
 };
 
-enum InputControllerKind
+enum Button : uint8
 {
-	INPUT_CONTROLLER_KIND_KEYBOARD,
-	INPUT_CONTROLLER_KIND_GAMEPAD
+	BUTTON_NONE,
+
+	BUTTON_DPAD_UP,
+	BUTTON_DPAD_DOWN,
+	BUTTON_DPAD_LEFT,
+	BUTTON_DPAD_RIGHT,
+
+	BUTTON_A,
+	BUTTON_B,
+	BUTTON_X,
+	BUTTON_Y,
+
+	BUTTON_MENU,
+	BUTTON_VIEW,
+
+	BUTTON_LEFT_SHOULDER,
+	BUTTON_RIGHT_SHOULDER,
+
+	BUTTON_LEFT_THUMBSTICK,
+	BUTTON_RIGHT_THUMBSTICK,
+
+	BUTTON_COUNT
+};
+
+struct InputKeyboard
+{
+	InputState Keys[KEY_COUNT];
+};
+
+struct InputGamepad
+{
+	InputState Buttons[BUTTON_COUNT];
 };
 
 struct Input
 {
-	// NOTE(saeb): One keyboard + one gamepad.
-	InputController Controllers[2];
+	InputKeyboard Keyboard;
+	InputGamepad Gamepad;
 };
 
 enum DrawCommandPrimitive

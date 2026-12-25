@@ -39,6 +39,84 @@ struct Win32Input
 	IGameInputDevice* Gamepad;
 };
 
+static Key Win32InputTranslateKey(uint32 virtualKey)
+{
+	if(virtualKey >= 'A' && virtualKey <= 'Z')
+	{
+		return ((Key)(KEY_A + (virtualKey - 'A')));
+	}
+
+	if(virtualKey >= '0' && virtualKey <= '9')
+	{
+		return ((Key)(KEY_0 + (virtualKey - '0')));
+	}
+
+	switch(virtualKey)
+	{
+		case VK_UP:
+		{
+			return (KEY_UP);
+		}
+
+		case VK_DOWN:
+		{
+			return (KEY_DOWN);
+		}
+
+		case VK_LEFT:
+		{
+			return (KEY_LEFT);
+		}
+
+		case VK_RIGHT:
+		{
+			return (KEY_RIGHT);
+		}
+
+		case VK_SPACE:
+		{
+			return (KEY_SPACE);
+		}
+
+		case VK_RETURN:
+		{
+			return (KEY_ENTER);
+		}
+
+		case VK_ESCAPE:
+		{
+			return (KEY_ESCAPE);
+		}
+
+		case VK_TAB:
+		{
+			return (KEY_TAB);
+		}
+
+		case VK_BACK:
+		{
+			return (KEY_BACKSPACE);
+		}
+
+		case VK_SHIFT:
+		{
+			return (KEY_SHIFT);
+		}
+
+		case VK_CONTROL:
+		{
+			return (KEY_CONTROL);
+		}
+
+		case VK_MENU:
+		{
+			return (KEY_ALT);
+		}
+	}
+
+	return (KEY_NONE);
+}
+
 static void Win32InitGameInput(Win32Input* input)
 {
 	input->GameInputModule = LoadLibraryExA("GameInput.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -70,29 +148,29 @@ static void Win32InitGameInput(Win32Input* input)
 	}
 }
 
-static void Win32InputProcessButton(InputButtonState* buttonState, bool isDown)
+static void Win32InputProcessButton(InputState* state, bool isDown)
 {
-	if(buttonState->EndedDown != isDown)
+	if(state->EndedDown != isDown)
 	{
-		buttonState->EndedDown = isDown;
-		++buttonState->HalfTransitionCount;
+		state->EndedDown = isDown;
+		++state->HalfTransitionCount;
 	}
 }
 
-static void Win32InputRelease(InputController* controller)
+static void Win32InputRelease(InputState* states, uint8 count)
 {
-	Win32InputProcessButton(&controller->MoveUp, false);
-	Win32InputProcessButton(&controller->MoveDown, false);
-	Win32InputProcessButton(&controller->MoveLeft, false);
-	Win32InputProcessButton(&controller->MoveRight, false);
+	for(uint8 i = 0; i < count; ++i)
+	{
+		Win32InputProcessButton(&states[i], false);
+	}
 }
 
-static void Win32InputResetHalfTransitionCount(InputController* controller)
+static void Win32InputResetHalfTransitionCount(InputState* states, uint8 count)
 {
-	controller->MoveUp.HalfTransitionCount = 0;
-	controller->MoveDown.HalfTransitionCount = 0;
-	controller->MoveLeft.HalfTransitionCount = 0;
-	controller->MoveRight.HalfTransitionCount = 0;
+	for(uint8 i = 0; i < count; ++i)
+	{
+		states[i].HalfTransitionCount = 0;
+	}
 }
 
 static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
@@ -112,15 +190,38 @@ static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 			reading->GetGamepadState(&state);
 			reading->Release();
 
-			Win32InputProcessButton(&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD].MoveUp,
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_DPAD_UP],
 									((state.buttons & GameInputGamepadDPadUp) != 0));
-			Win32InputProcessButton(&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD].MoveDown,
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_DPAD_DOWN],
 									((state.buttons & GameInputGamepadDPadDown) != 0));
-			Win32InputProcessButton(&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD].MoveLeft,
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_DPAD_LEFT],
 									((state.buttons & GameInputGamepadDPadLeft) != 0));
-			Win32InputProcessButton(
-				&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD].MoveRight,
-				((state.buttons & GameInputGamepadDPadRight) != 0));
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_DPAD_RIGHT],
+									((state.buttons & GameInputGamepadDPadRight) != 0));
+
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_A],
+									((state.buttons & GameInputGamepadA) != 0));
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_B],
+									((state.buttons & GameInputGamepadB) != 0));
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_X],
+									((state.buttons & GameInputGamepadX) != 0));
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_Y],
+									((state.buttons & GameInputGamepadY) != 0));
+
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_MENU],
+									((state.buttons & GameInputGamepadMenu) != 0));
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_VIEW],
+									((state.buttons & GameInputGamepadView) != 0));
+
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_LEFT_SHOULDER],
+									((state.buttons & GameInputGamepadLeftShoulder) != 0));
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_RIGHT_SHOULDER],
+									((state.buttons & GameInputGamepadRightShoulder) != 0));
+
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_LEFT_THUMBSTICK],
+									((state.buttons & GameInputGamepadLeftThumbstick) != 0));
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_RIGHT_THUMBSTICK],
+									((state.buttons & GameInputGamepadRightThumbstick) != 0));
 		}
 		else
 		{
@@ -130,7 +231,7 @@ static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 				input->Gamepad->Release();
 				input->Gamepad = nullptr;
 
-				Win32InputRelease(&gameInput->Controllers[INPUT_CONTROLLER_KIND_GAMEPAD]);
+				Win32InputRelease(gameInput->Gamepad.Buttons, BUTTON_COUNT);
 			}
 		}
 	}
@@ -852,44 +953,12 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 			case WM_KEYUP:
 			{
 				uint32 virtualKey = (uint32)message.wParam;
-				bool isDown = (message.lParam & (1u << 31)) == 0;
+				Key key = Win32InputTranslateKey(virtualKey);
 
-				switch(virtualKey)
+				if(key != KEY_NONE)
 				{
-					case 'W':
-					case VK_UP:
-					{
-						Win32InputProcessButton(
-							&gameInput->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD].MoveUp, isDown);
-						break;
-					}
-
-					case 'S':
-					case VK_DOWN:
-					{
-						Win32InputProcessButton(
-							&gameInput->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD].MoveDown,
-							isDown);
-						break;
-					}
-
-					case 'A':
-					case VK_LEFT:
-					{
-						Win32InputProcessButton(
-							&gameInput->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD].MoveLeft,
-							isDown);
-						break;
-					}
-
-					case 'D':
-					case VK_RIGHT:
-					{
-						Win32InputProcessButton(
-							&gameInput->Controllers[INPUT_CONTROLLER_KIND_KEYBOARD].MoveRight,
-							isDown);
-						break;
-					}
+					bool isDown = (message.lParam & (1u << 31)) == 0;
+					Win32InputProcessButton(&gameInput->Keyboard.Keys[key], isDown);
 				}
 
 				bool altKeyWasDown = (message.lParam & (1 << 29)) != 0;
@@ -949,15 +1018,15 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Input gameInput = {};
 	while(Platform->Window.IsRunning)
 	{
-		Win32InputResetHalfTransitionCount(&gameInput.Controllers[INPUT_CONTROLLER_KIND_KEYBOARD]);
-		Win32InputResetHalfTransitionCount(&gameInput.Controllers[INPUT_CONTROLLER_KIND_GAMEPAD]);
+		Win32InputResetHalfTransitionCount(gameInput.Keyboard.Keys, KEY_COUNT);
+		Win32InputResetHalfTransitionCount(gameInput.Gamepad.Buttons, BUTTON_COUNT);
 
 		Win32ProcessPendingMessages(&Platform->Window, &gameInput);
 
 		if(Platform->Window.ReleaseInput)
 		{
-			Win32InputRelease(&gameInput.Controllers[INPUT_CONTROLLER_KIND_KEYBOARD]);
-			Win32InputRelease(&gameInput.Controllers[INPUT_CONTROLLER_KIND_GAMEPAD]);
+			Win32InputRelease(gameInput.Keyboard.Keys, KEY_COUNT);
+			Win32InputRelease(gameInput.Gamepad.Buttons, BUTTON_COUNT);
 			Platform->Window.ReleaseInput = false;
 		}
 		else if(GetFocus() == Platform->Window.Handle)
