@@ -104,6 +104,11 @@ struct InputKeyboard
 struct InputGamepad
 {
 	InputState Buttons[BUTTON_COUNT];
+
+	Vector2 LeftThumbstick;
+	Vector2 RightThumbstick;
+	real32 LeftTrigger;
+	real32 RightTrigger;
 };
 
 struct Input

@@ -173,6 +173,16 @@ static void Win32InputResetHalfTransitionCount(InputState* states, uint8 count)
 	}
 }
 
+static void Win32InputReleaseGamepad(InputGamepad* gamepad)
+{
+	Win32InputRelease(gamepad->Buttons, BUTTON_COUNT);
+
+	gamepad->LeftThumbstick = {};
+	gamepad->RightThumbstick = {};
+	gamepad->LeftTrigger = 0.0f;
+	gamepad->RightTrigger = 0.0f;
+}
+
 static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 {
 	if(input->GameInput)
@@ -186,7 +196,7 @@ static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 				reading->GetDevice(&input->Gamepad);
 			}
 
-			GameInputGamepadState state;
+			GameInputGamepadState state = {};
 			reading->GetGamepadState(&state);
 			reading->Release();
 
@@ -222,6 +232,13 @@ static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 									((state.buttons & GameInputGamepadLeftThumbstick) != 0));
 			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_RIGHT_THUMBSTICK],
 									((state.buttons & GameInputGamepadRightThumbstick) != 0));
+
+			gameInput->Gamepad.LeftThumbstick.X = state.leftThumbstickX;
+			gameInput->Gamepad.LeftThumbstick.Y = state.leftThumbstickY;
+			gameInput->Gamepad.RightThumbstick.X = state.rightThumbstickX;
+			gameInput->Gamepad.RightThumbstick.Y = state.rightThumbstickY;
+			gameInput->Gamepad.LeftTrigger = state.leftTrigger;
+			gameInput->Gamepad.RightTrigger = state.rightTrigger;
 		}
 		else
 		{
@@ -231,7 +248,7 @@ static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 				input->Gamepad->Release();
 				input->Gamepad = nullptr;
 
-				Win32InputRelease(gameInput->Gamepad.Buttons, BUTTON_COUNT);
+				Win32InputReleaseGamepad(&gameInput->Gamepad);
 			}
 		}
 	}
@@ -1026,7 +1043,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 		if(Platform->Window.ReleaseInput)
 		{
 			Win32InputRelease(gameInput.Keyboard.Keys, KEY_COUNT);
-			Win32InputRelease(gameInput.Gamepad.Buttons, BUTTON_COUNT);
+			Win32InputReleaseGamepad(&gameInput.Gamepad);
+
 			Platform->Window.ReleaseInput = false;
 		}
 		else if(GetFocus() == Platform->Window.Handle)
