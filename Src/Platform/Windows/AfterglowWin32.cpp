@@ -177,7 +177,7 @@ static void Win32InputResetHalfTransitionCount(InputState* states, uint8 count)
 
 static void Win32InputReleaseGamepad(InputGamepad* gamepad)
 {
-	Win32InputRelease(gamepad->Buttons, BUTTON_COUNT);
+	Win32InputRelease(gamepad->Buttons, GAMEPAD_BUTTON_COUNT);
 
 	gamepad->LeftThumbstick = {};
 	gamepad->RightThumbstick = {};
@@ -216,37 +216,37 @@ static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 			reading->GetGamepadState(&state);
 			reading->Release();
 
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_DPAD_UP],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_UP],
 									((state.buttons & GameInputGamepadDPadUp) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_DPAD_DOWN],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_DOWN],
 									((state.buttons & GameInputGamepadDPadDown) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_DPAD_LEFT],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_LEFT],
 									((state.buttons & GameInputGamepadDPadLeft) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_DPAD_RIGHT],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_RIGHT],
 									((state.buttons & GameInputGamepadDPadRight) != 0));
 
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_A],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_A],
 									((state.buttons & GameInputGamepadA) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_B],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_B],
 									((state.buttons & GameInputGamepadB) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_X],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_X],
 									((state.buttons & GameInputGamepadX) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_Y],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_Y],
 									((state.buttons & GameInputGamepadY) != 0));
 
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_MENU],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_MENU],
 									((state.buttons & GameInputGamepadMenu) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_VIEW],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_VIEW],
 									((state.buttons & GameInputGamepadView) != 0));
 
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_LEFT_SHOULDER],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_LEFT_SHOULDER],
 									((state.buttons & GameInputGamepadLeftShoulder) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_RIGHT_SHOULDER],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_RIGHT_SHOULDER],
 									((state.buttons & GameInputGamepadRightShoulder) != 0));
 
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_LEFT_THUMBSTICK],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_LEFT_THUMBSTICK],
 									((state.buttons & GameInputGamepadLeftThumbstick) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[BUTTON_RIGHT_THUMBSTICK],
+			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_RIGHT_THUMBSTICK],
 									((state.buttons & GameInputGamepadRightThumbstick) != 0));
 
 			gameInput->Gamepad.LeftThumbstick.X = state.leftThumbstickX;
@@ -282,6 +282,23 @@ struct Win32Window
 	bool IsRunning;
 	bool ReleaseInput;
 };
+
+static void Win32InputProcessMouseButton(Win32Window* window, InputMouse* mouse, MouseButton button,
+										 bool isDown)
+{
+	Win32InputProcessButton(&mouse->Buttons[button], isDown);
+
+	if(isDown)
+	{
+		SetCapture(window->Handle);
+	}
+	else if(!mouse->Buttons[MOUSE_BUTTON_LEFT].EndedDown &&
+			!mouse->Buttons[MOUSE_BUTTON_RIGHT].EndedDown &&
+			!mouse->Buttons[MOUSE_BUTTON_MIDDLE].EndedDown)
+	{
+		ReleaseCapture();
+	}
+}
 
 struct Win32PerformanceCounter
 {
@@ -1007,6 +1024,49 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 				break;
 			}
 
+			case WM_MOUSEMOVE:
+			{
+				gameInput->Mouse.Position.X = (real32)(int16)LOWORD(message.lParam);
+				gameInput->Mouse.Position.Y = (real32)(int16)HIWORD(message.lParam);
+
+				break;
+			}
+
+			case WM_LBUTTONDOWN:
+			case WM_LBUTTONUP:
+			{
+				Win32InputProcessMouseButton(window, &gameInput->Mouse, MOUSE_BUTTON_LEFT,
+											 (message.message == WM_LBUTTONDOWN));
+
+				break;
+			}
+
+			case WM_RBUTTONDOWN:
+			case WM_RBUTTONUP:
+			{
+				Win32InputProcessMouseButton(window, &gameInput->Mouse, MOUSE_BUTTON_RIGHT,
+											 (message.message == WM_RBUTTONDOWN));
+
+				break;
+			}
+
+			case WM_MBUTTONDOWN:
+			case WM_MBUTTONUP:
+			{
+				Win32InputProcessMouseButton(window, &gameInput->Mouse, MOUSE_BUTTON_MIDDLE,
+											 (message.message == WM_MBUTTONDOWN));
+
+				break;
+			}
+
+			case WM_MOUSEWHEEL:
+			{
+				gameInput->Mouse.Wheel +=
+					(real32)GET_WHEEL_DELTA_WPARAM(message.wParam) / (real32)WHEEL_DELTA;
+
+				break;
+			}
+
 			default:
 			{
 				TranslateMessage(&message);
@@ -1055,7 +1115,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	while(Platform->Window.IsRunning)
 	{
 		Win32InputResetHalfTransitionCount(gameInput.Keyboard.Keys, KEY_COUNT);
-		Win32InputResetHalfTransitionCount(gameInput.Gamepad.Buttons, BUTTON_COUNT);
+		Win32InputResetHalfTransitionCount(gameInput.Gamepad.Buttons, GAMEPAD_BUTTON_COUNT);
+		Win32InputResetHalfTransitionCount(gameInput.Mouse.Buttons, MOUSE_BUTTON_COUNT);
+		gameInput.Mouse.Wheel = 0.0f;
 
 		Win32ProcessPendingMessages(&Platform->Window, &gameInput);
 
@@ -1063,6 +1125,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 		{
 			Win32InputRelease(gameInput.Keyboard.Keys, KEY_COUNT);
 			Win32InputReleaseGamepad(&gameInput.Gamepad);
+			Win32InputRelease(gameInput.Mouse.Buttons, MOUSE_BUTTON_COUNT);
+			gameInput.Mouse.Wheel = 0.0f;
+			ReleaseCapture();
 
 			Platform->Window.ReleaseInput = false;
 		}

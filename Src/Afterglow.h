@@ -70,30 +70,44 @@ enum Key : uint8
 	KEY_COUNT
 };
 
-enum Button : uint8
+enum GamepadButton : uint8
 {
-	BUTTON_NONE,
+	GAMEPAD_BUTTON_DPAD_UP,
+	GAMEPAD_BUTTON_DPAD_DOWN,
+	GAMEPAD_BUTTON_DPAD_LEFT,
+	GAMEPAD_BUTTON_DPAD_RIGHT,
 
-	BUTTON_DPAD_UP,
-	BUTTON_DPAD_DOWN,
-	BUTTON_DPAD_LEFT,
-	BUTTON_DPAD_RIGHT,
+	GAMEPAD_BUTTON_A,
+	GAMEPAD_BUTTON_B,
+	GAMEPAD_BUTTON_X,
+	GAMEPAD_BUTTON_Y,
 
-	BUTTON_A,
-	BUTTON_B,
-	BUTTON_X,
-	BUTTON_Y,
+	GAMEPAD_BUTTON_MENU,
+	GAMEPAD_BUTTON_VIEW,
 
-	BUTTON_MENU,
-	BUTTON_VIEW,
+	GAMEPAD_BUTTON_LEFT_SHOULDER,
+	GAMEPAD_BUTTON_RIGHT_SHOULDER,
 
-	BUTTON_LEFT_SHOULDER,
-	BUTTON_RIGHT_SHOULDER,
+	GAMEPAD_BUTTON_LEFT_THUMBSTICK,
+	GAMEPAD_BUTTON_RIGHT_THUMBSTICK,
 
-	BUTTON_LEFT_THUMBSTICK,
-	BUTTON_RIGHT_THUMBSTICK,
+	GAMEPAD_BUTTON_COUNT
+};
 
-	BUTTON_COUNT
+enum MouseButton : uint8
+{
+	MOUSE_BUTTON_LEFT,
+	MOUSE_BUTTON_RIGHT,
+	MOUSE_BUTTON_MIDDLE,
+
+	MOUSE_BUTTON_COUNT
+};
+
+struct InputMouse
+{
+	Vector2 Position;
+	InputState Buttons[MOUSE_BUTTON_COUNT];
+	real32 Wheel;
 };
 
 struct InputKeyboard
@@ -103,7 +117,7 @@ struct InputKeyboard
 
 struct InputGamepad
 {
-	InputState Buttons[BUTTON_COUNT];
+	InputState Buttons[GAMEPAD_BUTTON_COUNT];
 
 	Vector2 LeftThumbstick;
 	Vector2 RightThumbstick;
@@ -113,6 +127,7 @@ struct InputGamepad
 
 struct Input
 {
+	InputMouse Mouse;
 	InputKeyboard Keyboard;
 	InputGamepad Gamepad;
 };

@@ -68,7 +68,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		bool hitBoundary = false;
 
 		if(InputButtonHeld(&keyboard->Keys[KEY_W]) || InputButtonHeld(&keyboard->Keys[KEY_UP]) ||
-		   InputButtonHeld(&gamepad->Buttons[BUTTON_DPAD_UP]))
+		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_UP]))
 		{
 			if(player->Position.Y >= 0.0f)
 			{
@@ -82,7 +82,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		}
 
 		if(InputButtonHeld(&keyboard->Keys[KEY_S]) || InputButtonHeld(&keyboard->Keys[KEY_DOWN]) ||
-		   InputButtonHeld(&gamepad->Buttons[BUTTON_DPAD_DOWN]))
+		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_DOWN]))
 		{
 			if(player->Position.Y + player->Size.Y <= 720.0f)
 			{
@@ -96,7 +96,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		}
 
 		if(InputButtonHeld(&keyboard->Keys[KEY_A]) || InputButtonHeld(&keyboard->Keys[KEY_LEFT]) ||
-		   InputButtonHeld(&gamepad->Buttons[BUTTON_DPAD_LEFT]))
+		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_LEFT]))
 		{
 			if(player->Position.X >= 0.0f)
 			{
@@ -110,7 +110,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		}
 
 		if(InputButtonHeld(&keyboard->Keys[KEY_D]) || InputButtonHeld(&keyboard->Keys[KEY_RIGHT]) ||
-		   InputButtonHeld(&gamepad->Buttons[BUTTON_DPAD_RIGHT]))
+		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_RIGHT]))
 		{
 			if(player->Position.X + player->Size.X <= 1280.0f)
 			{
@@ -125,7 +125,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 
 		if(hitBoundary && !gameState->WasHittingBoundary)
 		{
-			gameState->RumbleFrames = 20;
+			gameState->RumbleFrames = 10;
 		}
 		gameState->WasHittingBoundary = hitBoundary;
 
