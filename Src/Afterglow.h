@@ -201,23 +201,6 @@ struct DrawCommandList
 	uint16 Count;
 };
 
-#define AG_DRAW_SPRITE(drawCommandList, position, size, color)                                     \
-	DrawCommand drawCommand = {};                                                                  \
-	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_QUAD;                                           \
-	drawCommand.Data.Quad.Positions[0] = position;                                                 \
-	drawCommand.Data.Quad.Positions[1].X = position.X + size.X;                                    \
-	drawCommand.Data.Quad.Positions[1].Y = position.Y;                                             \
-	drawCommand.Data.Quad.Positions[2].X = position.X;                                             \
-	drawCommand.Data.Quad.Positions[2].Y = position.Y + size.Y;                                    \
-	drawCommand.Data.Quad.Positions[3].X = position.X + size.X;                                    \
-	drawCommand.Data.Quad.Positions[3].Y = position.Y;                                             \
-	drawCommand.Data.Quad.Positions[4].X = position.X + size.X;                                    \
-	drawCommand.Data.Quad.Positions[4].Y = position.Y + size.Y;                                    \
-	drawCommand.Data.Quad.Positions[5].X = position.X;                                             \
-	drawCommand.Data.Quad.Positions[5].Y = position.Y + size.Y;                                    \
-	drawCommand.Data.Quad.Color = color;                                                           \
-	PushDrawCommandList(drawCommandList, drawCommand);
-
 inline void PushDrawCommandList(DrawCommandList* drawCommandList, const DrawCommand& drawCommand)
 {
 	if(drawCommandList->Count >= 3072)
@@ -226,6 +209,48 @@ inline void PushDrawCommandList(DrawCommandList* drawCommandList, const DrawComm
 	}
 
 	drawCommandList->Commands[drawCommandList->Count++] = drawCommand;
+}
+
+inline void DrawPoint(DrawCommandList* drawCommandList, Vector2 position, Vector4 color)
+{
+	DrawCommand drawCommand = {};
+	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_POINT;
+	drawCommand.Data.Point.Position = position;
+	drawCommand.Data.Point.Color = color;
+
+	PushDrawCommandList(drawCommandList, drawCommand);
+}
+
+inline void DrawLine(DrawCommandList* drawCommandList, Vector2 start, Vector2 end, Vector4 color)
+{
+	DrawCommand drawCommand = {};
+	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_LINE;
+	drawCommand.Data.Line.Positions[0] = start;
+	drawCommand.Data.Line.Positions[1] = end;
+	drawCommand.Data.Line.Color = color;
+
+	PushDrawCommandList(drawCommandList, drawCommand);
+}
+
+inline void DrawQuad(DrawCommandList* drawCommandList, Vector2 position, Vector2 size,
+					 Vector4 color)
+{
+	real32 left = position.X;
+	real32 top = position.Y;
+	real32 right = position.X + size.X;
+	real32 bottom = position.Y + size.Y;
+
+	DrawCommand drawCommand = {};
+	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_QUAD;
+	drawCommand.Data.Quad.Positions[0] = { { { left, top } } };
+	drawCommand.Data.Quad.Positions[1] = { { { right, top } } };
+	drawCommand.Data.Quad.Positions[2] = { { { left, bottom } } };
+	drawCommand.Data.Quad.Positions[3] = { { { right, top } } };
+	drawCommand.Data.Quad.Positions[4] = { { { right, bottom } } };
+	drawCommand.Data.Quad.Positions[5] = { { { left, bottom } } };
+	drawCommand.Data.Quad.Color = color;
+
+	PushDrawCommandList(drawCommandList, drawCommand);
 }
 
 #endif

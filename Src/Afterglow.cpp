@@ -196,6 +196,14 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 extern "C" void GameRender(GameMemory* memory, DrawCommandList* drawCommandList)
 {
 	GameState* gameState = (GameState*)memory->BaseAddress;
-	AG_DRAW_SPRITE(drawCommandList, gameState->PlayerOne.Position, gameState->PlayerOne.Size,
-				   gameState->PlayerOne.Color);
+
+	DrawQuad(drawCommandList, gameState->PlayerOne.Position, gameState->PlayerOne.Size,
+			 gameState->PlayerOne.Color);
+	DrawQuad(drawCommandList, { { { 200.0f, 200.0f } } }, { { { 50.0f, 50.0f } } },
+			 { { { 1.0f, 0.0f, 0.0f, 0.5f } } });
+
+	DrawPoint(drawCommandList, { { { 400.0f, 400.0f } } }, { { { 1.0f, 0.0f, 0.0f, 1.0f } } });
+	DrawPoint(drawCommandList, { { { 700.0f, 700.0f } } }, { { { 1.0f, 0.0f, 0.0f, 1.0f } } });
+	DrawLine(drawCommandList, { { { 400.0f, 400.0f } } }, { { { 700.0f, 700.0f } } },
+			 { { { 0.0f, 1.0f, 0.0f, 1.0f } } });
 }

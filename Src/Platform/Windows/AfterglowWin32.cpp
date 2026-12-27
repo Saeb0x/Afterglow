@@ -95,6 +95,8 @@ struct OpenGLFunctions
 	PFNGLVIEWPORTPROC glViewport;
 	PFNGLENABLEPROC glEnable;
 	PFNGLDEBUGMESSAGECALLBACKPROC glDebugMessageCallback;
+	PFNGLBLENDFUNCPROC glBlendFunc;
+	PFNGLPOINTSIZEPROC glPointSize;
 };
 
 struct RendererVertex
@@ -467,7 +469,8 @@ static void* Win32GetOpenGLFunction(Win32Renderer* renderer, const char* funcNam
 	 renderer->GLFunctions.glProgramUniformMatrix4fv &&                                            \
 	 renderer->GLFunctions.glProgramUniform1f && renderer->GLFunctions.glProgramUniform1i &&       \
 	 renderer->GLFunctions.glDrawArrays && renderer->GLFunctions.glViewport &&                     \
-	 renderer->GLFunctions.glEnable && renderer->GLFunctions.glDebugMessageCallback)
+	 renderer->GLFunctions.glEnable && renderer->GLFunctions.glDebugMessageCallback &&             \
+	 renderer->GLFunctions.glBlendFunc && renderer->GLFunctions.glPointSize)
 
 static bool Win32LoadOpenGLFunctions(Win32Renderer* renderer)
 {
@@ -543,6 +546,10 @@ static bool Win32LoadOpenGLFunctions(Win32Renderer* renderer)
 	renderer->GLFunctions.glEnable = (PFNGLENABLEPROC)Win32GetOpenGLFunction(renderer, "glEnable");
 	renderer->GLFunctions.glDebugMessageCallback =
 		(PFNGLDEBUGMESSAGECALLBACKPROC)Win32GetOpenGLFunction(renderer, "glDebugMessageCallback");
+	renderer->GLFunctions.glBlendFunc =
+		(PFNGLBLENDFUNCPROC)Win32GetOpenGLFunction(renderer, "glBlendFunc");
+	renderer->GLFunctions.glPointSize =
+		(PFNGLPOINTSIZEPROC)Win32GetOpenGLFunction(renderer, "glPointSize");
 
 	return (AG_OPENGL_FUNCTIONS_CHECK(renderer));
 }
@@ -900,10 +907,15 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 
 		renderer->GLFunctions.glBindVertexArray(renderer->VertexArray);
 		renderer->GLFunctions.glUseProgram(renderer->ShaderProgram);
+		renderer->GLFunctions.glEnable(GL_BLEND);
+		renderer->GLFunctions.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		renderer->GLFunctions.glPointSize(6.0f);
 
-		if(renderer->PointVertexCount > 0)
+		if(renderer->QuadVertexCount > 0)
 		{
-			renderer->GLFunctions.glDrawArrays(GL_POINTS, 0, renderer->PointVertexCount);
+			renderer->GLFunctions.glDrawArrays(
+				GL_TRIANGLES, renderer->PointVertexCount + renderer->LineVertexCount,
+				renderer->QuadVertexCount);
 		}
 
 		if(renderer->LineVertexCount > 0)
@@ -912,11 +924,9 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 											   renderer->LineVertexCount);
 		}
 
-		if(renderer->QuadVertexCount > 0)
+		if(renderer->PointVertexCount > 0)
 		{
-			renderer->GLFunctions.glDrawArrays(
-				GL_TRIANGLES, renderer->PointVertexCount + renderer->LineVertexCount,
-				renderer->QuadVertexCount);
+			renderer->GLFunctions.glDrawArrays(GL_POINTS, 0, renderer->PointVertexCount);
 		}
 	}
 
