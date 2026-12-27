@@ -11,6 +11,23 @@ struct InputState
 	bool EndedDown;
 };
 
+inline bool InputStatePressed(InputState* state)
+{
+	return ((state->HalfTransitionCount >= 2) ||
+			(state->EndedDown && state->HalfTransitionCount == 1));
+}
+
+inline bool InputStateReleased(InputState* state)
+{
+	return ((state->HalfTransitionCount >= 2) ||
+			(!state->EndedDown && state->HalfTransitionCount == 1));
+}
+
+inline bool InputStateHeld(InputState* state)
+{
+	return (state->EndedDown);
+}
+
 enum Key : uint8
 {
 	KEY_NONE,

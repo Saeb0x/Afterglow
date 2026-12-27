@@ -2,21 +2,56 @@
 
 #define PLAYER_SPEED 10.0f
 
-static bool InputButtonPressed(InputState* state)
+enum InputDevice : uint8
 {
-	return ((state->HalfTransitionCount >= 2) ||
-			(state->EndedDown && state->HalfTransitionCount == 1));
+	INPUT_DEVICE_KEYBOARD_MOUSE,
+	INPUT_DEVICE_GAMEPAD
+};
+
+static bool InputVectorMoved(Vector2 value, real32 threshold)
+{
+	return (((value.X * value.X) + (value.Y * value.Y)) > (threshold * threshold));
 }
 
-static bool InputButtonReleased(InputState* state)
+static InputDevice InputGetActiveDevice(Input* input, InputDevice current)
 {
-	return ((state->HalfTransitionCount >= 2) ||
-			(!state->EndedDown && state->HalfTransitionCount == 1));
-}
+	for(uint8 key = 0; key < KEY_COUNT; ++key)
+	{
+		if(InputStatePressed(&input->Keyboard.Keys[key]))
+		{
+			return (INPUT_DEVICE_KEYBOARD_MOUSE);
+		}
+	}
 
-static bool InputButtonHeld(InputState* state)
-{
-	return (state->EndedDown);
+	for(uint8 mouseButton = 0; mouseButton < MOUSE_BUTTON_COUNT; ++mouseButton)
+	{
+		if(InputStatePressed(&input->Mouse.Buttons[mouseButton]))
+		{
+			return (INPUT_DEVICE_KEYBOARD_MOUSE);
+		}
+	}
+
+	if((input->Mouse.Wheel != 0.0f) || InputVectorMoved(input->Mouse.Delta, 10.0f))
+	{
+		return (INPUT_DEVICE_KEYBOARD_MOUSE);
+	}
+
+	for(uint8 gamepadButton = 0; gamepadButton < GAMEPAD_BUTTON_COUNT; ++gamepadButton)
+	{
+		if(InputStatePressed(&input->Gamepad.Buttons[gamepadButton]))
+		{
+			return (INPUT_DEVICE_GAMEPAD);
+		}
+	}
+
+	if(InputVectorMoved(input->Gamepad.LeftThumbstick, 0.5f) ||
+	   InputVectorMoved(input->Gamepad.RightThumbstick, 0.5f) ||
+	   (input->Gamepad.LeftTrigger > 0.5f) || (input->Gamepad.RightTrigger > 0.5f))
+	{
+		return (INPUT_DEVICE_GAMEPAD);
+	}
+
+	return (current);
 }
 
 struct Player
@@ -29,6 +64,7 @@ struct Player
 struct GameState
 {
 	bool IsInitialized;
+	InputDevice ActiveDevice;
 	Player PlayerOne;
 	bool WasHittingBoundary;
 	uint32 RumbleFrames;
@@ -60,17 +96,19 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 			gameState->WasHittingBoundary = false;
 			gameState->RumbleFrames = 0;
 			gameState->IsCameraMode = false;
+			gameState->ActiveDevice = INPUT_DEVICE_KEYBOARD_MOUSE;
 
 			gameState->IsInitialized = true;
 		}
 
+		gameState->ActiveDevice = InputGetActiveDevice(input, gameState->ActiveDevice);
 		InputKeyboard* keyboard = &input->Keyboard;
 		InputGamepad* gamepad = &input->Gamepad;
 
 		bool hitBoundary = false;
 
-		if(InputButtonHeld(&keyboard->Keys[KEY_W]) || InputButtonHeld(&keyboard->Keys[KEY_UP]) ||
-		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_UP]))
+		if(InputStateHeld(&keyboard->Keys[KEY_W]) || InputStateHeld(&keyboard->Keys[KEY_UP]) ||
+		   InputStateHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_UP]))
 		{
 			if(player->Position.Y >= 0.0f)
 			{
@@ -83,8 +121,8 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 			}
 		}
 
-		if(InputButtonHeld(&keyboard->Keys[KEY_S]) || InputButtonHeld(&keyboard->Keys[KEY_DOWN]) ||
-		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_DOWN]))
+		if(InputStateHeld(&keyboard->Keys[KEY_S]) || InputStateHeld(&keyboard->Keys[KEY_DOWN]) ||
+		   InputStateHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_DOWN]))
 		{
 			if(player->Position.Y + player->Size.Y <= input->WindowClientArea.Y)
 			{
@@ -97,8 +135,8 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 			}
 		}
 
-		if(InputButtonHeld(&keyboard->Keys[KEY_A]) || InputButtonHeld(&keyboard->Keys[KEY_LEFT]) ||
-		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_LEFT]))
+		if(InputStateHeld(&keyboard->Keys[KEY_A]) || InputStateHeld(&keyboard->Keys[KEY_LEFT]) ||
+		   InputStateHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_LEFT]))
 		{
 			if(player->Position.X >= 0.0f)
 			{
@@ -111,8 +149,8 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 			}
 		}
 
-		if(InputButtonHeld(&keyboard->Keys[KEY_D]) || InputButtonHeld(&keyboard->Keys[KEY_RIGHT]) ||
-		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_RIGHT]))
+		if(InputStateHeld(&keyboard->Keys[KEY_D]) || InputStateHeld(&keyboard->Keys[KEY_RIGHT]) ||
+		   InputStateHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_RIGHT]))
 		{
 			if(player->Position.X + player->Size.X <= input->WindowClientArea.X)
 			{
@@ -133,11 +171,15 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 
 		if(gameState->RumbleFrames > 0)
 		{
-			output->RumbleLow = 0.5f;
+			if(gameState->ActiveDevice == INPUT_DEVICE_GAMEPAD)
+			{
+				output->RumbleLow = 0.5f;
+			}
+
 			--gameState->RumbleFrames;
 		}
 
-		if(InputButtonPressed(&input->Keyboard.Keys[KEY_C]))
+		if(InputStatePressed(&input->Keyboard.Keys[KEY_C]))
 		{
 			gameState->IsCameraMode = !gameState->IsCameraMode;
 		}
