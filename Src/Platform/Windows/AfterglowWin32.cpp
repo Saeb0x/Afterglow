@@ -93,6 +93,8 @@ struct OpenGLFunctions
 	PFNGLPROGRAMUNIFORM1IPROC glProgramUniform1i;
 	PFNGLDRAWARRAYSPROC glDrawArrays;
 	PFNGLVIEWPORTPROC glViewport;
+	PFNGLENABLEPROC glEnable;
+	PFNGLDEBUGMESSAGECALLBACKPROC glDebugMessageCallback;
 };
 
 struct RendererVertex
@@ -464,7 +466,8 @@ static void* Win32GetOpenGLFunction(Win32Renderer* renderer, const char* funcNam
 	 renderer->GLFunctions.glTextureSubImage2D &&                                                  \
 	 renderer->GLFunctions.glProgramUniformMatrix4fv &&                                            \
 	 renderer->GLFunctions.glProgramUniform1f && renderer->GLFunctions.glProgramUniform1i &&       \
-	 renderer->GLFunctions.glDrawArrays && renderer->GLFunctions.glViewport)
+	 renderer->GLFunctions.glDrawArrays && renderer->GLFunctions.glViewport &&                     \
+	 renderer->GLFunctions.glEnable && renderer->GLFunctions.glDebugMessageCallback)
 
 static bool Win32LoadOpenGLFunctions(Win32Renderer* renderer)
 {
@@ -537,9 +540,25 @@ static bool Win32LoadOpenGLFunctions(Win32Renderer* renderer)
 		(PFNGLDRAWARRAYSPROC)Win32GetOpenGLFunction(renderer, "glDrawArrays");
 	renderer->GLFunctions.glViewport =
 		(PFNGLVIEWPORTPROC)Win32GetOpenGLFunction(renderer, "glViewport");
+	renderer->GLFunctions.glEnable = (PFNGLENABLEPROC)Win32GetOpenGLFunction(renderer, "glEnable");
+	renderer->GLFunctions.glDebugMessageCallback =
+		(PFNGLDEBUGMESSAGECALLBACKPROC)Win32GetOpenGLFunction(renderer, "glDebugMessageCallback");
 
 	return (AG_OPENGL_FUNCTIONS_CHECK(renderer));
 }
+
+#if AG_DEBUG
+static void APIENTRY Win32OpenGLDebugCallback(GLenum, GLenum, GLuint, GLenum severity, GLsizei,
+											  const GLchar* message, const void*)
+{
+	if(severity != GL_DEBUG_SEVERITY_NOTIFICATION)
+	{
+		OutputDebugStringA("[OpenGL] ");
+		OutputDebugStringA(message);
+		OutputDebugStringA("\n");
+	}
+}
+#endif
 
 static bool Win32CreateOpenGLContext(Win32Window* window, Win32Renderer* renderer,
 									 HWND windowHandle)
@@ -619,6 +638,11 @@ static bool Win32CreateOpenGLContext(Win32Window* window, Win32Renderer* rendere
 	{
 		return (false);
 	}
+
+#if AG_DEBUG
+	renderer->GLFunctions.glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+	renderer->GLFunctions.glDebugMessageCallback(Win32OpenGLDebugCallback, nullptr);
+#endif
 
 	return (true);
 }
@@ -786,6 +810,11 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 			{
 				case DRAW_COMMAND_PRIMITIVE_POINT:
 				{
+					if(renderer->PointVertexCount + 1 > AG_RENDERER_POINTS_BUFFER_MAX_VERTICES)
+					{
+						break;
+					}
+
 					RendererVertex vertex;
 					vertex.Position = command.Data.Point.Position;
 					vertex.Color = command.Data.Point.Color;
@@ -797,6 +826,11 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 
 				case DRAW_COMMAND_PRIMITIVE_LINE:
 				{
+					if(renderer->LineVertexCount + 2 > AG_RENDERER_LINES_BUFFER_MAX_VERTICES)
+					{
+						break;
+					}
+
 					RendererVertex vertices[2];
 					vertices[0].Position = command.Data.Line.Positions[0];
 					vertices[0].Color = command.Data.Line.Color;
@@ -813,6 +847,11 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 
 				case DRAW_COMMAND_PRIMITIVE_QUAD:
 				{
+					if(renderer->QuadVertexCount + 6 > AG_RENDERER_QUADS_BUFFER_MAX_VERTICES)
+					{
+						break;
+					}
+
 					RendererVertex vertices[6];
 					vertices[0].Position = command.Data.Quad.Positions[0];
 					vertices[0].Color = command.Data.Quad.Color;
