@@ -84,7 +84,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		if(InputButtonHeld(&keyboard->Keys[KEY_S]) || InputButtonHeld(&keyboard->Keys[KEY_DOWN]) ||
 		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_DOWN]))
 		{
-			if(player->Position.Y + player->Size.Y <= 720.0f)
+			if(player->Position.Y + player->Size.Y <= input->WindowClientArea.Y)
 			{
 				gameState->PlayerOne.Position.Y += PLAYER_SPEED;
 			}
@@ -112,7 +112,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		if(InputButtonHeld(&keyboard->Keys[KEY_D]) || InputButtonHeld(&keyboard->Keys[KEY_RIGHT]) ||
 		   InputButtonHeld(&gamepad->Buttons[GAMEPAD_BUTTON_DPAD_RIGHT]))
 		{
-			if(player->Position.X + player->Size.X <= 1280.0f)
+			if(player->Position.X + player->Size.X <= input->WindowClientArea.X)
 			{
 				gameState->PlayerOne.Position.X += PLAYER_SPEED;
 			}

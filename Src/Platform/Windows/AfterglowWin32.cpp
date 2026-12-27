@@ -41,236 +41,10 @@ struct Win32Input
 	real32 RumbleHigh;
 };
 
-static Key Win32InputTranslateKey(uint32 virtualKey)
+struct Win32PerformanceCounter
 {
-	if(virtualKey >= 'A' && virtualKey <= 'Z')
-	{
-		return ((Key)(KEY_A + (virtualKey - 'A')));
-	}
-
-	if(virtualKey >= '0' && virtualKey <= '9')
-	{
-		return ((Key)(KEY_0 + (virtualKey - '0')));
-	}
-
-	switch(virtualKey)
-	{
-		case VK_UP:
-		{
-			return (KEY_UP);
-		}
-
-		case VK_DOWN:
-		{
-			return (KEY_DOWN);
-		}
-
-		case VK_LEFT:
-		{
-			return (KEY_LEFT);
-		}
-
-		case VK_RIGHT:
-		{
-			return (KEY_RIGHT);
-		}
-
-		case VK_SPACE:
-		{
-			return (KEY_SPACE);
-		}
-
-		case VK_RETURN:
-		{
-			return (KEY_ENTER);
-		}
-
-		case VK_ESCAPE:
-		{
-			return (KEY_ESCAPE);
-		}
-
-		case VK_TAB:
-		{
-			return (KEY_TAB);
-		}
-
-		case VK_BACK:
-		{
-			return (KEY_BACKSPACE);
-		}
-
-		case VK_SHIFT:
-		{
-			return (KEY_SHIFT);
-		}
-
-		case VK_CONTROL:
-		{
-			return (KEY_CONTROL);
-		}
-
-		case VK_MENU:
-		{
-			return (KEY_ALT);
-		}
-	}
-
-	return (KEY_NONE);
-}
-
-static void Win32InitGameInput(Win32Input* input)
-{
-	input->GameInputModule = LoadLibraryExA("GameInput.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-	if(!input->GameInputModule)
-	{
-		return;
-	}
-
-	GameInputCreateFunc* GameInputCreateDynamic =
-		(GameInputCreateFunc*)GetProcAddress(input->GameInputModule, "GameInputCreate");
-	if(!GameInputCreateDynamic)
-	{
-		FreeLibrary(input->GameInputModule);
-		input->GameInputModule = nullptr;
-		return;
-	}
-
-	HRESULT hr = GameInputCreateDynamic(&input->GameInput);
-	if(FAILED(hr) || !input->GameInput)
-	{
-		if(input->GameInput)
-		{
-			input->GameInput->Release();
-			input->GameInput = nullptr;
-		}
-
-		FreeLibrary(input->GameInputModule);
-		input->GameInputModule = nullptr;
-	}
-}
-
-static void Win32InputProcessButton(InputState* state, bool isDown)
-{
-	if(state->EndedDown != isDown)
-	{
-		state->EndedDown = isDown;
-		++state->HalfTransitionCount;
-	}
-}
-
-static void Win32InputRelease(InputState* states, uint8 count)
-{
-	for(uint8 i = 0; i < count; ++i)
-	{
-		Win32InputProcessButton(&states[i], false);
-	}
-}
-
-static void Win32InputResetHalfTransitionCount(InputState* states, uint8 count)
-{
-	for(uint8 i = 0; i < count; ++i)
-	{
-		states[i].HalfTransitionCount = 0;
-	}
-}
-
-static void Win32InputReleaseGamepad(InputGamepad* gamepad)
-{
-	Win32InputRelease(gamepad->Buttons, GAMEPAD_BUTTON_COUNT);
-
-	gamepad->LeftThumbstick = {};
-	gamepad->RightThumbstick = {};
-	gamepad->LeftTrigger = 0.0f;
-	gamepad->RightTrigger = 0.0f;
-}
-
-static void Win32InputSetRumble(Win32Input* input, real32 low, real32 high)
-{
-	if(input->Gamepad && ((input->RumbleLow != low) || (input->RumbleHigh != high)))
-	{
-		GameInputRumbleParams rumbleParams = {};
-		rumbleParams.lowFrequency = low;
-		rumbleParams.highFrequency = high;
-		input->Gamepad->SetRumbleState(&rumbleParams);
-
-		input->RumbleLow = low;
-		input->RumbleHigh = high;
-	}
-}
-
-static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
-{
-	if(input->GameInput)
-	{
-		IGameInputReading* reading;
-		if(SUCCEEDED(
-			   input->GameInput->GetCurrentReading(GameInputKindGamepad, input->Gamepad, &reading)))
-		{
-			if(!input->Gamepad)
-			{
-				reading->GetDevice(&input->Gamepad);
-			}
-
-			GameInputGamepadState state = {};
-			reading->GetGamepadState(&state);
-			reading->Release();
-
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_UP],
-									((state.buttons & GameInputGamepadDPadUp) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_DOWN],
-									((state.buttons & GameInputGamepadDPadDown) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_LEFT],
-									((state.buttons & GameInputGamepadDPadLeft) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_RIGHT],
-									((state.buttons & GameInputGamepadDPadRight) != 0));
-
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_A],
-									((state.buttons & GameInputGamepadA) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_B],
-									((state.buttons & GameInputGamepadB) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_X],
-									((state.buttons & GameInputGamepadX) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_Y],
-									((state.buttons & GameInputGamepadY) != 0));
-
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_MENU],
-									((state.buttons & GameInputGamepadMenu) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_VIEW],
-									((state.buttons & GameInputGamepadView) != 0));
-
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_LEFT_SHOULDER],
-									((state.buttons & GameInputGamepadLeftShoulder) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_RIGHT_SHOULDER],
-									((state.buttons & GameInputGamepadRightShoulder) != 0));
-
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_LEFT_THUMBSTICK],
-									((state.buttons & GameInputGamepadLeftThumbstick) != 0));
-			Win32InputProcessButton(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_RIGHT_THUMBSTICK],
-									((state.buttons & GameInputGamepadRightThumbstick) != 0));
-
-			gameInput->Gamepad.LeftThumbstick.X = state.leftThumbstickX;
-			gameInput->Gamepad.LeftThumbstick.Y = state.leftThumbstickY;
-			gameInput->Gamepad.RightThumbstick.X = state.rightThumbstickX;
-			gameInput->Gamepad.RightThumbstick.Y = state.rightThumbstickY;
-			gameInput->Gamepad.LeftTrigger = state.leftTrigger;
-			gameInput->Gamepad.RightTrigger = state.rightTrigger;
-		}
-		else
-		{
-			// NOTE(saeb): The gamepad isn't or no longer connected.
-			if(input->Gamepad)
-			{
-				input->Gamepad->Release();
-				input->Gamepad = nullptr;
-
-				Win32InputReleaseGamepad(&gameInput->Gamepad);
-				input->RumbleLow = 0.0f;
-				input->RumbleHigh = 0.0f;
-			}
-		}
-	}
-}
+	LARGE_INTEGER Frequency;
+};
 
 struct Win32Window
 {
@@ -279,30 +53,9 @@ struct Win32Window
 	HGLRC OpenGLContext;
 	int32 ClientAreaWidth;
 	int32 ClientAreaHeight;
+	WINDOWPLACEMENT Placement;
 	bool IsRunning;
 	bool ReleaseInput;
-};
-
-static void Win32InputProcessMouseButton(Win32Window* window, InputMouse* mouse, MouseButton button,
-										 bool isDown)
-{
-	Win32InputProcessButton(&mouse->Buttons[button], isDown);
-
-	if(isDown)
-	{
-		SetCapture(window->Handle);
-	}
-	else if(!mouse->Buttons[MOUSE_BUTTON_LEFT].EndedDown &&
-			!mouse->Buttons[MOUSE_BUTTON_RIGHT].EndedDown &&
-			!mouse->Buttons[MOUSE_BUTTON_MIDDLE].EndedDown)
-	{
-		ReleaseCapture();
-	}
-}
-
-struct Win32PerformanceCounter
-{
-	LARGE_INTEGER Frequency;
 };
 
 struct OpenGLFunctions
@@ -386,6 +139,277 @@ struct Win32Platform
 };
 static Win32Platform* Platform;
 
+static void Win32InitGameInput(Win32Input* input)
+{
+	input->GameInputModule = LoadLibraryExA("GameInput.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+	if(!input->GameInputModule)
+	{
+		return;
+	}
+
+	GameInputCreateFunc* GameInputCreateDynamic =
+		(GameInputCreateFunc*)GetProcAddress(input->GameInputModule, "GameInputCreate");
+	if(!GameInputCreateDynamic)
+	{
+		FreeLibrary(input->GameInputModule);
+		input->GameInputModule = nullptr;
+		return;
+	}
+
+	HRESULT hr = GameInputCreateDynamic(&input->GameInput);
+	if(FAILED(hr) || !input->GameInput)
+	{
+		if(input->GameInput)
+		{
+			input->GameInput->Release();
+			input->GameInput = nullptr;
+		}
+
+		FreeLibrary(input->GameInputModule);
+		input->GameInputModule = nullptr;
+	}
+}
+
+static void Win32InputProcess(InputState* state, bool isDown)
+{
+	if(state->EndedDown != isDown)
+	{
+		state->EndedDown = isDown;
+		++state->HalfTransitionCount;
+	}
+}
+
+static void Win32InputProcessMouseButton(HWND windowHandle, InputMouse* mouse, MouseButton button,
+										 bool isDown)
+{
+	Win32InputProcess(&mouse->Buttons[button], isDown);
+
+	if(isDown)
+	{
+		SetCapture(windowHandle);
+	}
+	else if(!mouse->Buttons[MOUSE_BUTTON_LEFT].EndedDown &&
+			!mouse->Buttons[MOUSE_BUTTON_RIGHT].EndedDown &&
+			!mouse->Buttons[MOUSE_BUTTON_MIDDLE].EndedDown)
+	{
+		ReleaseCapture();
+	}
+}
+
+static Key Win32InputTranslateKey(uint32 virtualKey)
+{
+	if(virtualKey >= 'A' && virtualKey <= 'Z')
+	{
+		return ((Key)(KEY_A + (virtualKey - 'A')));
+	}
+
+	if(virtualKey >= '0' && virtualKey <= '9')
+	{
+		return ((Key)(KEY_0 + (virtualKey - '0')));
+	}
+
+	switch(virtualKey)
+	{
+		case VK_UP:
+		{
+			return (KEY_UP);
+		}
+
+		case VK_DOWN:
+		{
+			return (KEY_DOWN);
+		}
+
+		case VK_LEFT:
+		{
+			return (KEY_LEFT);
+		}
+
+		case VK_RIGHT:
+		{
+			return (KEY_RIGHT);
+		}
+
+		case VK_SPACE:
+		{
+			return (KEY_SPACE);
+		}
+
+		case VK_RETURN:
+		{
+			return (KEY_ENTER);
+		}
+
+		case VK_ESCAPE:
+		{
+			return (KEY_ESCAPE);
+		}
+
+		case VK_TAB:
+		{
+			return (KEY_TAB);
+		}
+
+		case VK_BACK:
+		{
+			return (KEY_BACKSPACE);
+		}
+
+		case VK_SHIFT:
+		{
+			return (KEY_SHIFT);
+		}
+
+		case VK_CONTROL:
+		{
+			return (KEY_CONTROL);
+		}
+
+		case VK_MENU:
+		{
+			return (KEY_ALT);
+		}
+	}
+
+	return (KEY_NONE);
+}
+
+static void Win32InputSetRumble(Win32Input* input, real32 low, real32 high)
+{
+	if(input->Gamepad && ((input->RumbleLow != low) || (input->RumbleHigh != high)))
+	{
+		GameInputRumbleParams rumbleParams = {};
+		rumbleParams.lowFrequency = low;
+		rumbleParams.highFrequency = high;
+		input->Gamepad->SetRumbleState(&rumbleParams);
+
+		input->RumbleLow = low;
+		input->RumbleHigh = high;
+	}
+}
+
+static void Win32InputReset(Input* gameInput)
+{
+	for(uint8 key = 0; key < KEY_COUNT; ++key)
+	{
+		gameInput->Keyboard.Keys[key].HalfTransitionCount = 0;
+	}
+
+	for(uint8 gamepadButton = 0; gamepadButton < GAMEPAD_BUTTON_COUNT; ++gamepadButton)
+	{
+		gameInput->Gamepad.Buttons[gamepadButton].HalfTransitionCount = 0;
+	}
+
+	for(uint8 mouseButton = 0; mouseButton < MOUSE_BUTTON_COUNT; ++mouseButton)
+	{
+		gameInput->Mouse.Buttons[mouseButton].HalfTransitionCount = 0;
+	}
+	gameInput->Mouse.Wheel = 0.0f;
+}
+
+static void Win32InputReleaseGamepad(InputGamepad* gamepad)
+{
+	for(uint8 gamepadButton = 0; gamepadButton < GAMEPAD_BUTTON_COUNT; ++gamepadButton)
+	{
+		Win32InputProcess(&gamepad->Buttons[gamepadButton], false);
+	}
+
+	gamepad->LeftThumbstick = {};
+	gamepad->RightThumbstick = {};
+	gamepad->LeftTrigger = 0.0f;
+	gamepad->RightTrigger = 0.0f;
+}
+
+static void Win32InputRelease(Input* gameInput)
+{
+	for(uint8 key = 0; key < KEY_COUNT; ++key)
+	{
+		Win32InputProcess(&gameInput->Keyboard.Keys[key], false);
+	}
+
+	Win32InputReleaseGamepad(&gameInput->Gamepad);
+
+	for(uint8 mouseButton = 0; mouseButton < MOUSE_BUTTON_COUNT; ++mouseButton)
+	{
+		Win32InputProcess(&gameInput->Mouse.Buttons[mouseButton], false);
+	}
+	gameInput->Mouse.Wheel = 0.0f;
+	ReleaseCapture();
+}
+
+static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
+{
+	if(input->GameInput)
+	{
+		IGameInputReading* reading;
+		if(SUCCEEDED(
+			   input->GameInput->GetCurrentReading(GameInputKindGamepad, input->Gamepad, &reading)))
+		{
+			if(!input->Gamepad)
+			{
+				reading->GetDevice(&input->Gamepad);
+			}
+
+			GameInputGamepadState state = {};
+			reading->GetGamepadState(&state);
+			reading->Release();
+
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_UP],
+							  ((state.buttons & GameInputGamepadDPadUp) != 0));
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_DOWN],
+							  ((state.buttons & GameInputGamepadDPadDown) != 0));
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_LEFT],
+							  ((state.buttons & GameInputGamepadDPadLeft) != 0));
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_DPAD_RIGHT],
+							  ((state.buttons & GameInputGamepadDPadRight) != 0));
+
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_A],
+							  ((state.buttons & GameInputGamepadA) != 0));
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_B],
+							  ((state.buttons & GameInputGamepadB) != 0));
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_X],
+							  ((state.buttons & GameInputGamepadX) != 0));
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_Y],
+							  ((state.buttons & GameInputGamepadY) != 0));
+
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_MENU],
+							  ((state.buttons & GameInputGamepadMenu) != 0));
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_VIEW],
+							  ((state.buttons & GameInputGamepadView) != 0));
+
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_LEFT_SHOULDER],
+							  ((state.buttons & GameInputGamepadLeftShoulder) != 0));
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_RIGHT_SHOULDER],
+							  ((state.buttons & GameInputGamepadRightShoulder) != 0));
+
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_LEFT_THUMBSTICK],
+							  ((state.buttons & GameInputGamepadLeftThumbstick) != 0));
+			Win32InputProcess(&gameInput->Gamepad.Buttons[GAMEPAD_BUTTON_RIGHT_THUMBSTICK],
+							  ((state.buttons & GameInputGamepadRightThumbstick) != 0));
+
+			gameInput->Gamepad.LeftThumbstick.X = state.leftThumbstickX;
+			gameInput->Gamepad.LeftThumbstick.Y = state.leftThumbstickY;
+			gameInput->Gamepad.RightThumbstick.X = state.rightThumbstickX;
+			gameInput->Gamepad.RightThumbstick.Y = state.rightThumbstickY;
+			gameInput->Gamepad.LeftTrigger = state.leftTrigger;
+			gameInput->Gamepad.RightTrigger = state.rightTrigger;
+		}
+		else
+		{
+			// NOTE(saeb): The gamepad isn't or no longer connected.
+			if(input->Gamepad)
+			{
+				input->Gamepad->Release();
+				input->Gamepad = nullptr;
+
+				Win32InputReleaseGamepad(&gameInput->Gamepad);
+				input->RumbleLow = 0.0f;
+				input->RumbleHigh = 0.0f;
+			}
+		}
+	}
+}
+
 static void* Win32GetOpenGLFunction(Win32Renderer* renderer, const char* funcName)
 {
 	void* func = (void*)wglGetProcAddress(funcName);
@@ -394,7 +418,8 @@ static void* Win32GetOpenGLFunction(Win32Renderer* renderer, const char* funcNam
 	{
 		if(!renderer->GLModule)
 		{
-			renderer->GLModule = LoadLibraryA("Opengl32.dll");
+			renderer->GLModule =
+				LoadLibraryExA("Opengl32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
 			if(!renderer->GLModule)
 			{
 				return (nullptr);
@@ -846,6 +871,33 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 	SwapBuffers(window->DeviceContext);
 }
 
+static void Win32ToggleFullscreen(Win32Window* window)
+{
+	DWORD style = (DWORD)GetWindowLongPtrA(window->Handle, GWL_STYLE);
+	if(style & WS_OVERLAPPEDWINDOW)
+	{
+		MONITORINFO monitor = {};
+		monitor.cbSize = sizeof(MONITORINFO);
+		window->Placement.length = sizeof(WINDOWPLACEMENT);
+
+		if(GetWindowPlacement(window->Handle, &window->Placement) &&
+		   GetMonitorInfoA(MonitorFromWindow(window->Handle, MONITOR_DEFAULTTOPRIMARY), &monitor))
+		{
+			RECT rect = monitor.rcMonitor;
+			SetWindowLongPtrA(window->Handle, GWL_STYLE, style & ~WS_OVERLAPPEDWINDOW);
+			SetWindowPos(window->Handle, HWND_TOP, rect.left, rect.top, (rect.right - rect.left),
+						 (rect.bottom - rect.top), SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+		}
+	}
+	else
+	{
+		SetWindowLongPtrA(window->Handle, GWL_STYLE, style | WS_OVERLAPPEDWINDOW);
+		SetWindowPlacement(window->Handle, &window->Placement);
+		SetWindowPos(window->Handle, nullptr, 0, 0, 0, 0,
+					 SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+	}
+}
+
 static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WPARAM wParam,
 											 LPARAM lParam)
 {
@@ -860,8 +912,6 @@ static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WP
 
 			Platform->Renderer.GLFunctions.glViewport(0, 0, Platform->Window.ClientAreaWidth,
 													  Platform->Window.ClientAreaHeight);
-			ShowWindow(windowHandle, SW_SHOW);
-			Platform->Window.IsRunning = true;
 
 			return (0);
 		}
@@ -875,8 +925,8 @@ static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WP
 
 		case WM_SIZE:
 		{
-			if(Platform->Window.ClientAreaWidth != LOWORD(lParam) ||
-			   Platform->Window.ClientAreaHeight != HIWORD(lParam))
+			if((wParam != SIZE_MINIMIZED) && (Platform->Window.ClientAreaWidth != LOWORD(lParam) ||
+											  Platform->Window.ClientAreaHeight != HIWORD(lParam)))
 			{
 				Platform->Window.ClientAreaWidth = LOWORD(lParam);
 				Platform->Window.ClientAreaHeight = HIWORD(lParam);
@@ -1011,7 +1061,7 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 				if(key != KEY_NONE)
 				{
 					bool isDown = (message.lParam & (1u << 31)) == 0;
-					Win32InputProcessButton(&gameInput->Keyboard.Keys[key], isDown);
+					Win32InputProcess(&gameInput->Keyboard.Keys[key], isDown);
 				}
 
 				bool altKeyWasDown = (message.lParam & (1 << 29)) != 0;
@@ -1019,6 +1069,12 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 				{
 					window->IsRunning = false;
 					break;
+				}
+
+				bool wasDown = (message.lParam & (1 << 30)) != 0;
+				if(virtualKey == VK_F11 && !wasDown)
+				{
+					Win32ToggleFullscreen(window);
 				}
 
 				break;
@@ -1035,7 +1091,7 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 			case WM_LBUTTONDOWN:
 			case WM_LBUTTONUP:
 			{
-				Win32InputProcessMouseButton(window, &gameInput->Mouse, MOUSE_BUTTON_LEFT,
+				Win32InputProcessMouseButton(window->Handle, &gameInput->Mouse, MOUSE_BUTTON_LEFT,
 											 (message.message == WM_LBUTTONDOWN));
 
 				break;
@@ -1044,7 +1100,7 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 			case WM_RBUTTONDOWN:
 			case WM_RBUTTONUP:
 			{
-				Win32InputProcessMouseButton(window, &gameInput->Mouse, MOUSE_BUTTON_RIGHT,
+				Win32InputProcessMouseButton(window->Handle, &gameInput->Mouse, MOUSE_BUTTON_RIGHT,
 											 (message.message == WM_RBUTTONDOWN));
 
 				break;
@@ -1053,7 +1109,7 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 			case WM_MBUTTONDOWN:
 			case WM_MBUTTONUP:
 			{
-				Win32InputProcessMouseButton(window, &gameInput->Mouse, MOUSE_BUTTON_MIDDLE,
+				Win32InputProcessMouseButton(window->Handle, &gameInput->Mouse, MOUSE_BUTTON_MIDDLE,
 											 (message.message == WM_MBUTTONDOWN));
 
 				break;
@@ -1101,6 +1157,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Platform->Game.DLLName = "AfterglowGame.dll";
 	Platform->Game.DLLTempName = "AfterglowGameTemp.dll";
 
+	Win32InitGameInput(&Platform->Input);
+
 	QueryPerformanceFrequency(&Platform->PerformanceCounter.Frequency);
 
 	if(!Win32CreateWindow(&Platform->Window, instance, "Afterglow", 1280, 720) ||
@@ -1109,26 +1167,22 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 		return (-1);
 	}
 
-	Win32InitGameInput(&Platform->Input);
+	Win32ToggleFullscreen(&Platform->Window);
+	ShowWindow(Platform->Window.Handle, SW_SHOW);
+	Platform->Window.IsRunning = true;
 
 	Input gameInput = {};
 	while(Platform->Window.IsRunning)
 	{
-		Win32InputResetHalfTransitionCount(gameInput.Keyboard.Keys, KEY_COUNT);
-		Win32InputResetHalfTransitionCount(gameInput.Gamepad.Buttons, GAMEPAD_BUTTON_COUNT);
-		Win32InputResetHalfTransitionCount(gameInput.Mouse.Buttons, MOUSE_BUTTON_COUNT);
-		gameInput.Mouse.Wheel = 0.0f;
+		Win32InputReset(&gameInput);
 
 		Win32ProcessPendingMessages(&Platform->Window, &gameInput);
+		gameInput.WindowClientArea.X = (real32)Platform->Window.ClientAreaWidth;
+		gameInput.WindowClientArea.Y = (real32)Platform->Window.ClientAreaHeight;
 
 		if(Platform->Window.ReleaseInput)
 		{
-			Win32InputRelease(gameInput.Keyboard.Keys, KEY_COUNT);
-			Win32InputReleaseGamepad(&gameInput.Gamepad);
-			Win32InputRelease(gameInput.Mouse.Buttons, MOUSE_BUTTON_COUNT);
-			gameInput.Mouse.Wheel = 0.0f;
-			ReleaseCapture();
-
+			Win32InputRelease(&gameInput);
 			Platform->Window.ReleaseInput = false;
 		}
 		else if(GetFocus() == Platform->Window.Handle)

@@ -127,6 +127,8 @@ struct InputGamepad
 
 struct Input
 {
+	Vector2 WindowClientArea;
+
 	InputMouse Mouse;
 	InputKeyboard Keyboard;
 	InputGamepad Gamepad;
