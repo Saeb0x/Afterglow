@@ -9,7 +9,8 @@
 #include "GL/wglext.h"
 
 #define AG_ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
-#define AG_RENDERER_SHADER_SOURCE_MAX_SIZE 16384
+
+#define AG_OPENGL_SHADER_SOURCE_MAX_SIZE 16384
 
 typedef void GameUpdateFunc(GameMemory*, Input*, Output*);
 static void GameUpdateStub(GameMemory*, Input*, Output*)
@@ -108,32 +109,32 @@ struct Win32OpenGL
 	OpenGLFunctions Functions;
 };
 
-struct RendererVertex
+struct Renderer2DVertex
 {
 	Vector2 Position;
 	Vector4 Color;
 };
 
-#define AG_RENDERER_MAX_POINTS 1024
-#define AG_RENDERER_POINTS_BUFFER_MAX_VERTICES (AG_RENDERER_MAX_POINTS * 1)
-#define AG_RENDERER_MAX_LINES 1024
-#define AG_RENDERER_LINES_BUFFER_MAX_VERTICES (AG_RENDERER_MAX_LINES * 2)
-#define AG_RENDERER_MAX_QUADS 1024
-#define AG_RENDERER_QUADS_BUFFER_MAX_VERTICES (AG_RENDERER_MAX_QUADS * 6)
-struct Win32Renderer
+#define AG_RENDERER2D_MAX_POINTS 1024
+#define AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES (AG_RENDERER2D_MAX_POINTS * 1)
+#define AG_RENDERER2D_MAX_LINES 1024
+#define AG_RENDERER2D_LINES_BUFFER_MAX_VERTICES (AG_RENDERER2D_MAX_LINES * 2)
+#define AG_RENDERER2D_MAX_QUADS 1024
+#define AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES (AG_RENDERER2D_MAX_QUADS * 6)
+struct Win32Renderer2D
 {
 	GLuint VertexArray;
 	GLuint Buffer;
 	GLuint ShaderProgram;
 	Matrix4 ViewProjectionMatrix;
 
-	RendererVertex PointVertices[AG_RENDERER_POINTS_BUFFER_MAX_VERTICES];
+	Renderer2DVertex PointVertices[AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES];
 	uint16 PointVertexCount;
 
-	RendererVertex LineVertices[AG_RENDERER_LINES_BUFFER_MAX_VERTICES];
+	Renderer2DVertex LineVertices[AG_RENDERER2D_LINES_BUFFER_MAX_VERTICES];
 	uint16 LineVertexCount;
 
-	RendererVertex QuadVertices[AG_RENDERER_QUADS_BUFFER_MAX_VERTICES];
+	Renderer2DVertex QuadVertices[AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES];
 	uint16 QuadVertexCount;
 
 	DrawCommandList DrawCommandList;
@@ -146,7 +147,7 @@ struct Win32Platform
 	Win32Window Window;
 	Win32PerformanceCounter PerformanceCounter;
 	Win32OpenGL OpenGL;
-	Win32Renderer Renderer;
+	Win32Renderer2D Renderer2D;
 };
 static Win32Platform* Platform;
 
@@ -716,51 +717,51 @@ static GLuint Win32OpenGLCompileShader(Win32OpenGL* opengl, GLenum type, const c
 	return (shader);
 }
 
-static bool Win32CreateRenderer(Win32Renderer* renderer, Win32OpenGL* opengl, Win32Window* window,
-								PlatformMemory* platformMemory)
+static bool Win32CreateRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl,
+								  Win32Window* window, PlatformMemory* platformMemory)
 {
-	opengl->Functions.glCreateBuffers(1, &renderer->Buffer);
-	if(renderer->Buffer == 0)
+	opengl->Functions.glCreateBuffers(1, &renderer2d->Buffer);
+	if(renderer2d->Buffer == 0)
 	{
 		return (false);
 	}
 
 	opengl->Functions.glNamedBufferStorage(
-		renderer->Buffer,
-		((AG_RENDERER_POINTS_BUFFER_MAX_VERTICES + AG_RENDERER_LINES_BUFFER_MAX_VERTICES +
-		  AG_RENDERER_QUADS_BUFFER_MAX_VERTICES) *
-		 sizeof(RendererVertex)),
+		renderer2d->Buffer,
+		((AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES + AG_RENDERER2D_LINES_BUFFER_MAX_VERTICES +
+		  AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES) *
+		 sizeof(Renderer2DVertex)),
 		nullptr, GL_DYNAMIC_STORAGE_BIT);
 
-	opengl->Functions.glCreateVertexArrays(1, &renderer->VertexArray);
-	if(renderer->VertexArray == 0)
+	opengl->Functions.glCreateVertexArrays(1, &renderer2d->VertexArray);
+	if(renderer2d->VertexArray == 0)
 	{
 		return (false);
 	}
 
-	opengl->Functions.glVertexArrayVertexBuffer(renderer->VertexArray, 0, renderer->Buffer, 0,
-												sizeof(RendererVertex));
+	opengl->Functions.glVertexArrayVertexBuffer(renderer2d->VertexArray, 0, renderer2d->Buffer, 0,
+												sizeof(Renderer2DVertex));
 
-	opengl->Functions.glVertexArrayAttribFormat(renderer->VertexArray, 0, 2, GL_FLOAT, GL_FALSE,
-												offsetof(RendererVertex, Position));
-	opengl->Functions.glVertexArrayAttribBinding(renderer->VertexArray, 0, 0);
-	opengl->Functions.glEnableVertexArrayAttrib(renderer->VertexArray, 0);
+	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 0, 2, GL_FLOAT, GL_FALSE,
+												offsetof(Renderer2DVertex, Position));
+	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 0, 0);
+	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 0);
 
-	opengl->Functions.glVertexArrayAttribFormat(renderer->VertexArray, 1, 4, GL_FLOAT, GL_FALSE,
-												offsetof(RendererVertex, Color));
-	opengl->Functions.glVertexArrayAttribBinding(renderer->VertexArray, 1, 0);
-	opengl->Functions.glEnableVertexArrayAttrib(renderer->VertexArray, 1);
+	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 1, 4, GL_FLOAT, GL_FALSE,
+												offsetof(Renderer2DVertex, Color));
+	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 1, 0);
+	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 1);
 
 	MemorySnapshot shadersMemory = SnapshotMemory(platformMemory);
 	char* vertexShaderSourceBuffer =
-		(char*)PushMemory(platformMemory, AG_RENDERER_SHADER_SOURCE_MAX_SIZE, alignof(char));
+		(char*)PushMemory(platformMemory, AG_OPENGL_SHADER_SOURCE_MAX_SIZE, alignof(char));
 	char* fragmentShaderSourceBuffer =
-		(char*)PushMemory(platformMemory, AG_RENDERER_SHADER_SOURCE_MAX_SIZE, alignof(char));
+		(char*)PushMemory(platformMemory, AG_OPENGL_SHADER_SOURCE_MAX_SIZE, alignof(char));
 
-	if(!Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer_vertex.glsl",
-					  vertexShaderSourceBuffer, AG_RENDERER_SHADER_SOURCE_MAX_SIZE) ||
-	   !Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer_fragment.glsl",
-					  fragmentShaderSourceBuffer, AG_RENDERER_SHADER_SOURCE_MAX_SIZE))
+	if(!Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer2d_vertex.glsl",
+					  vertexShaderSourceBuffer, AG_OPENGL_SHADER_SOURCE_MAX_SIZE) ||
+	   !Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer2d_fragment.glsl",
+					  fragmentShaderSourceBuffer, AG_OPENGL_SHADER_SOURCE_MAX_SIZE))
 	{
 		OutputDebugStringA(
 			"[Afterglow] Failed to read the shader files. They may be missing or too big.\n");
@@ -782,8 +783,8 @@ static bool Win32CreateRenderer(Win32Renderer* renderer, Win32OpenGL* opengl, Wi
 		return (false);
 	}
 
-	renderer->ShaderProgram = opengl->Functions.glCreateProgram();
-	if(!renderer->ShaderProgram)
+	renderer2d->ShaderProgram = opengl->Functions.glCreateProgram();
+	if(!renderer2d->ShaderProgram)
 	{
 		opengl->Functions.glDeleteShader(vertexShader);
 		opengl->Functions.glDeleteShader(fragmentShader);
@@ -791,29 +792,29 @@ static bool Win32CreateRenderer(Win32Renderer* renderer, Win32OpenGL* opengl, Wi
 		return (false);
 	}
 
-	opengl->Functions.glAttachShader(renderer->ShaderProgram, vertexShader);
-	opengl->Functions.glAttachShader(renderer->ShaderProgram, fragmentShader);
-	opengl->Functions.glLinkProgram(renderer->ShaderProgram);
+	opengl->Functions.glAttachShader(renderer2d->ShaderProgram, vertexShader);
+	opengl->Functions.glAttachShader(renderer2d->ShaderProgram, fragmentShader);
+	opengl->Functions.glLinkProgram(renderer2d->ShaderProgram);
 
 	opengl->Functions.glDeleteShader(vertexShader);
 	opengl->Functions.glDeleteShader(fragmentShader);
 
 	GLint linkStatus = 0;
-	opengl->Functions.glGetProgramiv(renderer->ShaderProgram, GL_LINK_STATUS, &linkStatus);
+	opengl->Functions.glGetProgramiv(renderer2d->ShaderProgram, GL_LINK_STATUS, &linkStatus);
 	if(!linkStatus)
 	{
 		char log[1024] = {};
-		opengl->Functions.glGetProgramInfoLog(renderer->ShaderProgram, sizeof(log), nullptr, log);
+		opengl->Functions.glGetProgramInfoLog(renderer2d->ShaderProgram, sizeof(log), nullptr, log);
 		OutputDebugStringA("[Afterglow] OpenGL: Shader program failed to link:\n");
 		OutputDebugStringA(log);
 
 		return (false);
 	}
 
-	renderer->ViewProjectionMatrix = OrthographicMatrix(
+	renderer2d->ViewProjectionMatrix = OrthographicMatrix(
 		0.0f, 0.0f, (real32)window->ClientAreaHeight, (real32)window->ClientAreaWidth, 0.0f, 1.0f);
-	opengl->Functions.glProgramUniformMatrix4fv(renderer->ShaderProgram, 0, 1, GL_FALSE,
-												renderer->ViewProjectionMatrix.Data);
+	opengl->Functions.glProgramUniformMatrix4fv(renderer2d->ShaderProgram, 0, 1, GL_FALSE,
+												renderer2d->ViewProjectionMatrix.Data);
 
 	return (true);
 }
@@ -830,47 +831,47 @@ static void Win32EndFrame(Win32Window* window)
 	SwapBuffers(window->DeviceContext);
 }
 
-static void Win32BeginRenderer(Win32Renderer* renderer)
+static void Win32BeginRenderer2D(Win32Renderer2D* renderer2d)
 {
-	renderer->PointVertexCount = 0;
-	renderer->LineVertexCount = 0;
-	renderer->QuadVertexCount = 0;
-	renderer->DrawCommandList.Count = 0;
+	renderer2d->PointVertexCount = 0;
+	renderer2d->LineVertexCount = 0;
+	renderer2d->QuadVertexCount = 0;
+	renderer2d->DrawCommandList.Count = 0;
 }
 
-static void Win32EndRenderer(Win32Renderer* renderer, Win32OpenGL* opengl)
+static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 {
-	if(renderer->DrawCommandList.Count > 0)
+	if(renderer2d->DrawCommandList.Count > 0)
 	{
-		for(uint16 i = 0; i < renderer->DrawCommandList.Count; ++i)
+		for(uint16 i = 0; i < renderer2d->DrawCommandList.Count; ++i)
 		{
-			DrawCommand& command = renderer->DrawCommandList.Commands[i];
+			DrawCommand& command = renderer2d->DrawCommandList.Commands[i];
 			switch(command.Primitive)
 			{
 				case DRAW_COMMAND_PRIMITIVE_POINT:
 				{
-					if(renderer->PointVertexCount + 1 > AG_RENDERER_POINTS_BUFFER_MAX_VERTICES)
+					if(renderer2d->PointVertexCount + 1 > AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES)
 					{
 						break;
 					}
 
-					RendererVertex vertex;
+					Renderer2DVertex vertex;
 					vertex.Position = command.Data.Point.Position;
 					vertex.Color = command.Data.Point.Color;
 
-					renderer->PointVertices[renderer->PointVertexCount++] = vertex;
+					renderer2d->PointVertices[renderer2d->PointVertexCount++] = vertex;
 
 					break;
 				}
 
 				case DRAW_COMMAND_PRIMITIVE_LINE:
 				{
-					if(renderer->LineVertexCount + 2 > AG_RENDERER_LINES_BUFFER_MAX_VERTICES)
+					if(renderer2d->LineVertexCount + 2 > AG_RENDERER2D_LINES_BUFFER_MAX_VERTICES)
 					{
 						break;
 					}
 
-					RendererVertex vertices[2];
+					Renderer2DVertex vertices[2];
 					vertices[0].Position = command.Data.Line.Positions[0];
 					vertices[0].Color = command.Data.Line.Color;
 					vertices[1].Position = command.Data.Line.Positions[1];
@@ -878,7 +879,7 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32OpenGL* opengl)
 
 					for(uint8 j = 0; j < 2; ++j)
 					{
-						renderer->LineVertices[renderer->LineVertexCount++] = vertices[j];
+						renderer2d->LineVertices[renderer2d->LineVertexCount++] = vertices[j];
 					}
 
 					break;
@@ -886,7 +887,7 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32OpenGL* opengl)
 
 				case DRAW_COMMAND_PRIMITIVE_QUAD:
 				{
-					if(renderer->QuadVertexCount + 6 > AG_RENDERER_QUADS_BUFFER_MAX_VERTICES)
+					if(renderer2d->QuadVertexCount + 6 > AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES)
 					{
 						break;
 					}
@@ -905,8 +906,8 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32OpenGL* opengl)
 
 					for(uint8 j = 0; j < 6; ++j)
 					{
-						RendererVertex* vertex =
-							&renderer->QuadVertices[renderer->QuadVertexCount++];
+						Renderer2DVertex* vertex =
+							&renderer2d->QuadVertices[renderer2d->QuadVertexCount++];
 						vertex->Position = positions[j];
 						vertex->Color = command.Data.Quad.Color;
 					}
@@ -916,50 +917,51 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32OpenGL* opengl)
 			}
 		}
 
-		if(renderer->PointVertexCount > 0)
+		if(renderer2d->PointVertexCount > 0)
 		{
 			opengl->Functions.glNamedBufferSubData(
-				renderer->Buffer, 0, renderer->PointVertexCount * sizeof(RendererVertex),
-				renderer->PointVertices);
+				renderer2d->Buffer, 0, renderer2d->PointVertexCount * sizeof(Renderer2DVertex),
+				renderer2d->PointVertices);
 		}
 
-		if(renderer->LineVertexCount > 0)
+		if(renderer2d->LineVertexCount > 0)
 		{
 			opengl->Functions.glNamedBufferSubData(
-				renderer->Buffer, renderer->PointVertexCount * sizeof(RendererVertex),
-				renderer->LineVertexCount * sizeof(RendererVertex), renderer->LineVertices);
+				renderer2d->Buffer, renderer2d->PointVertexCount * sizeof(Renderer2DVertex),
+				renderer2d->LineVertexCount * sizeof(Renderer2DVertex), renderer2d->LineVertices);
 		}
 
-		if(renderer->QuadVertexCount > 0)
+		if(renderer2d->QuadVertexCount > 0)
 		{
 			opengl->Functions.glNamedBufferSubData(
-				renderer->Buffer,
-				(renderer->PointVertexCount + renderer->LineVertexCount) * sizeof(RendererVertex),
-				renderer->QuadVertexCount * sizeof(RendererVertex), renderer->QuadVertices);
+				renderer2d->Buffer,
+				(renderer2d->PointVertexCount + renderer2d->LineVertexCount) *
+					sizeof(Renderer2DVertex),
+				renderer2d->QuadVertexCount * sizeof(Renderer2DVertex), renderer2d->QuadVertices);
 		}
 
-		opengl->Functions.glBindVertexArray(renderer->VertexArray);
-		opengl->Functions.glUseProgram(renderer->ShaderProgram);
+		opengl->Functions.glBindVertexArray(renderer2d->VertexArray);
+		opengl->Functions.glUseProgram(renderer2d->ShaderProgram);
 		opengl->Functions.glEnable(GL_BLEND);
 		opengl->Functions.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		opengl->Functions.glPointSize(6.0f);
 
-		if(renderer->QuadVertexCount > 0)
+		if(renderer2d->QuadVertexCount > 0)
 		{
-			opengl->Functions.glDrawArrays(GL_TRIANGLES,
-										   renderer->PointVertexCount + renderer->LineVertexCount,
-										   renderer->QuadVertexCount);
+			opengl->Functions.glDrawArrays(
+				GL_TRIANGLES, renderer2d->PointVertexCount + renderer2d->LineVertexCount,
+				renderer2d->QuadVertexCount);
 		}
 
-		if(renderer->LineVertexCount > 0)
+		if(renderer2d->LineVertexCount > 0)
 		{
-			opengl->Functions.glDrawArrays(GL_LINES, renderer->PointVertexCount,
-										   renderer->LineVertexCount);
+			opengl->Functions.glDrawArrays(GL_LINES, renderer2d->PointVertexCount,
+										   renderer2d->LineVertexCount);
 		}
 
-		if(renderer->PointVertexCount > 0)
+		if(renderer2d->PointVertexCount > 0)
 		{
-			opengl->Functions.glDrawArrays(GL_POINTS, 0, renderer->PointVertexCount);
+			opengl->Functions.glDrawArrays(GL_POINTS, 0, renderer2d->PointVertexCount);
 		}
 	}
 }
@@ -1049,12 +1051,12 @@ static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WP
 
 				Platform->OpenGL.Functions.glViewport(0, 0, Platform->Window.ClientAreaWidth,
 													  Platform->Window.ClientAreaHeight);
-				Platform->Renderer.ViewProjectionMatrix =
+				Platform->Renderer2D.ViewProjectionMatrix =
 					OrthographicMatrix(0.0f, 0.0f, (real32)Platform->Window.ClientAreaHeight,
 									   (real32)Platform->Window.ClientAreaWidth, 0.0f, 1.0f);
 				Platform->OpenGL.Functions.glProgramUniformMatrix4fv(
-					Platform->Renderer.ShaderProgram, 0, 1, GL_FALSE,
-					Platform->Renderer.ViewProjectionMatrix.Data);
+					Platform->Renderer2D.ShaderProgram, 0, 1, GL_FALSE,
+					Platform->Renderer2D.ViewProjectionMatrix.Data);
 			}
 
 			return (0);
@@ -1297,8 +1299,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	QueryPerformanceFrequency(&Platform->PerformanceCounter.Frequency);
 
 	if(!Win32CreateWindow(&Platform->Window, instance, "Afterglow", 1280, 720) ||
-	   !Win32CreateRenderer(&Platform->Renderer, &Platform->OpenGL, &Platform->Window,
-							&platformMemory))
+	   !Win32CreateRenderer2D(&Platform->Renderer2D, &Platform->OpenGL, &Platform->Window,
+							  &platformMemory))
 	{
 		MessageBoxA(nullptr,
 					"Failed to start the renderer. Make sure your graphics driver is up to date "
@@ -1350,9 +1352,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 
 		Win32BeginFrame(&Platform->OpenGL);
 
-		Win32BeginRenderer(&Platform->Renderer);
-		Platform->Game.GameRender(&gameMemory, &Platform->Renderer.DrawCommandList);
-		Win32EndRenderer(&Platform->Renderer, &Platform->OpenGL);
+		Win32BeginRenderer2D(&Platform->Renderer2D);
+		Platform->Game.GameRender(&gameMemory, &Platform->Renderer2D.DrawCommandList);
+		Win32EndRenderer2D(&Platform->Renderer2D, &Platform->OpenGL);
 
 		Win32EndFrame(&Platform->Window);
 	}
