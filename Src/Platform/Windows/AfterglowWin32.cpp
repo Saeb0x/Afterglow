@@ -170,6 +170,16 @@ static void Win32InitGameInput(Win32Input* input)
 	}
 }
 
+static void Win32InitRawInput(HWND windowHandle)
+{
+	RAWINPUTDEVICE mouse = {};
+	mouse.usUsagePage = 0x01;
+	mouse.usUsage = 0x02;
+	mouse.hwndTarget = windowHandle;
+
+	RegisterRawInputDevices(&mouse, 1, sizeof(RAWINPUTDEVICE));
+}
+
 static void Win32InputProcess(InputState* state, bool isDown)
 {
 	if(state->EndedDown != isDown)
@@ -305,6 +315,7 @@ static void Win32InputReset(Input* gameInput)
 		gameInput->Mouse.Buttons[mouseButton].HalfTransitionCount = 0;
 	}
 	gameInput->Mouse.Wheel = 0.0f;
+	gameInput->Mouse.Delta = {};
 }
 
 static void Win32InputReleaseGamepad(InputGamepad* gamepad)
@@ -334,6 +345,7 @@ static void Win32InputRelease(Input* gameInput)
 		Win32InputProcess(&gameInput->Mouse.Buttons[mouseButton], false);
 	}
 	gameInput->Mouse.Wheel = 0.0f;
+	gameInput->Mouse.Delta = {};
 	ReleaseCapture();
 }
 
@@ -1123,6 +1135,24 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 				break;
 			}
 
+			case WM_INPUT:
+			{
+				RAWINPUT raw = {};
+				UINT size = sizeof(RAWINPUT);
+				if((GetRawInputData((HRAWINPUT)message.lParam, RID_INPUT, &raw, &size,
+									sizeof(RAWINPUTHEADER)) != (UINT)-1) &&
+				   (raw.header.dwType == RIM_TYPEMOUSE) &&
+				   ((raw.data.mouse.usFlags & MOUSE_MOVE_ABSOLUTE) == 0))
+				{
+					gameInput->Mouse.Delta.X += (real32)raw.data.mouse.lLastX;
+					gameInput->Mouse.Delta.Y += (real32)raw.data.mouse.lLastY;
+				}
+
+				DispatchMessageA(&message);
+
+				break;
+			}
+
 			default:
 			{
 				TranslateMessage(&message);
@@ -1166,6 +1196,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	{
 		return (-1);
 	}
+
+	Win32InitRawInput(Platform->Window.Handle);
 
 	Win32ToggleFullscreen(&Platform->Window);
 	ShowWindow(Platform->Window.Handle, SW_SHOW);

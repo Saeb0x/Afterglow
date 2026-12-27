@@ -106,6 +106,7 @@ enum MouseButton : uint8
 struct InputMouse
 {
 	Vector2 Position;
+	Vector2 Delta;
 	InputState Buttons[MOUSE_BUTTON_COUNT];
 	real32 Wheel;
 };
