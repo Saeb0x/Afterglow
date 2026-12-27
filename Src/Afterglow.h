@@ -188,22 +188,24 @@ struct DrawCommand
 
 		struct
 		{
-			Vector2 Positions[6];
+			Vector2 Position;
+			Vector2 Size;
 			Vector4 Color;
 		} Quad;
 
 	} Data;
 };
 
+#define AG_MAX_DRAW_COMMANDS 3072
 struct DrawCommandList
 {
-	DrawCommand Commands[3072];
+	DrawCommand Commands[AG_MAX_DRAW_COMMANDS];
 	uint16 Count;
 };
 
 inline void PushDrawCommandList(DrawCommandList* drawCommandList, const DrawCommand& drawCommand)
 {
-	if(drawCommandList->Count >= 3072)
+	if(drawCommandList->Count >= AG_MAX_DRAW_COMMANDS)
 	{
 		return;
 	}
@@ -213,7 +215,7 @@ inline void PushDrawCommandList(DrawCommandList* drawCommandList, const DrawComm
 
 inline void DrawPoint(DrawCommandList* drawCommandList, Vector2 position, Vector4 color)
 {
-	DrawCommand drawCommand = {};
+	DrawCommand drawCommand;
 	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_POINT;
 	drawCommand.Data.Point.Position = position;
 	drawCommand.Data.Point.Color = color;
@@ -223,7 +225,7 @@ inline void DrawPoint(DrawCommandList* drawCommandList, Vector2 position, Vector
 
 inline void DrawLine(DrawCommandList* drawCommandList, Vector2 start, Vector2 end, Vector4 color)
 {
-	DrawCommand drawCommand = {};
+	DrawCommand drawCommand;
 	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_LINE;
 	drawCommand.Data.Line.Positions[0] = start;
 	drawCommand.Data.Line.Positions[1] = end;
@@ -235,19 +237,10 @@ inline void DrawLine(DrawCommandList* drawCommandList, Vector2 start, Vector2 en
 inline void DrawQuad(DrawCommandList* drawCommandList, Vector2 position, Vector2 size,
 					 Vector4 color)
 {
-	real32 left = position.X;
-	real32 top = position.Y;
-	real32 right = position.X + size.X;
-	real32 bottom = position.Y + size.Y;
-
-	DrawCommand drawCommand = {};
+	DrawCommand drawCommand;
 	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_QUAD;
-	drawCommand.Data.Quad.Positions[0] = { { { left, top } } };
-	drawCommand.Data.Quad.Positions[1] = { { { right, top } } };
-	drawCommand.Data.Quad.Positions[2] = { { { left, bottom } } };
-	drawCommand.Data.Quad.Positions[3] = { { { right, top } } };
-	drawCommand.Data.Quad.Positions[4] = { { { right, bottom } } };
-	drawCommand.Data.Quad.Positions[5] = { { { left, bottom } } };
+	drawCommand.Data.Quad.Position = position;
+	drawCommand.Data.Quad.Size = size;
 	drawCommand.Data.Quad.Color = color;
 
 	PushDrawCommandList(drawCommandList, drawCommand);

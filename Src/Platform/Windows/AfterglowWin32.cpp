@@ -9,6 +9,7 @@
 #include "GL/wglext.h"
 
 #define AG_ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
+#define AG_RENDERER_SHADER_SOURCE_MAX_SIZE 16384
 
 typedef void GameUpdateFunc(GameMemory*, Input*, Output*);
 static void GameUpdateStub(GameMemory*, Input*, Output*)
@@ -595,12 +596,6 @@ static bool Win32CreateOpenGLContext(Win32Window* window, Win32Renderer* rendere
 
 	int32 supportedPixelFormatIndex = ChoosePixelFormat(window->DeviceContext, &desiredPixelFormat);
 
-	{
-		PIXELFORMATDESCRIPTOR supportedPixelFormat = {};
-		DescribePixelFormat(window->DeviceContext, supportedPixelFormatIndex,
-							sizeof(supportedPixelFormat), &supportedPixelFormat);
-	}
-
 	if(!SetPixelFormat(window->DeviceContext, supportedPixelFormatIndex, &desiredPixelFormat))
 	{
 		return (false);
@@ -760,13 +755,15 @@ static bool Win32CreateRenderer(Win32Renderer* renderer, Win32Window* window,
 	renderer->GLFunctions.glEnableVertexArrayAttrib(renderer->VertexArray, 1);
 
 	MemorySnapshot shadersMemory = SnapshotMemory(platformMemory);
-	char* vertexShaderSourceBuffer = (char*)PushMemory(platformMemory, 512, alignof(char));
-	char* fragmentShaderSourceBuffer = (char*)PushMemory(platformMemory, 512, alignof(char));
+	char* vertexShaderSourceBuffer =
+		(char*)PushMemory(platformMemory, AG_RENDERER_SHADER_SOURCE_MAX_SIZE, alignof(char));
+	char* fragmentShaderSourceBuffer =
+		(char*)PushMemory(platformMemory, AG_RENDERER_SHADER_SOURCE_MAX_SIZE, alignof(char));
 
 	if(!Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer_vertex.glsl",
-					  vertexShaderSourceBuffer, 512) ||
+					  vertexShaderSourceBuffer, AG_RENDERER_SHADER_SOURCE_MAX_SIZE) ||
 	   !Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer_fragment.glsl",
-					  fragmentShaderSourceBuffer, 512))
+					  fragmentShaderSourceBuffer, AG_RENDERER_SHADER_SOURCE_MAX_SIZE))
 	{
 		OutputDebugStringA(
 			"[Afterglow] Failed to read the shader files. They may be missing or too big.\n");
@@ -891,23 +888,24 @@ static void Win32EndRenderer(Win32Renderer* renderer, Win32Window* window)
 						break;
 					}
 
-					RendererVertex vertices[6];
-					vertices[0].Position = command.Data.Quad.Positions[0];
-					vertices[0].Color = command.Data.Quad.Color;
-					vertices[1].Position = command.Data.Quad.Positions[1];
-					vertices[1].Color = command.Data.Quad.Color;
-					vertices[2].Position = command.Data.Quad.Positions[2];
-					vertices[2].Color = command.Data.Quad.Color;
-					vertices[3].Position = command.Data.Quad.Positions[3];
-					vertices[3].Color = command.Data.Quad.Color;
-					vertices[4].Position = command.Data.Quad.Positions[4];
-					vertices[4].Color = command.Data.Quad.Color;
-					vertices[5].Position = command.Data.Quad.Positions[5];
-					vertices[5].Color = command.Data.Quad.Color;
+					real32 left = command.Data.Quad.Position.X;
+					real32 top = command.Data.Quad.Position.Y;
+					real32 right = left + command.Data.Quad.Size.X;
+					real32 bottom = top + command.Data.Quad.Size.Y;
+
+					// clang-format off
+					Vector2 positions[6] = {
+						{ { { left, top } } }, { { { right, top } } }, { { { left, bottom } } },
+						{ { { right, top } } }, { { { right, bottom } } }, { { { left, bottom } } }
+					};
+					// clang-format on
 
 					for(uint8 j = 0; j < 6; ++j)
 					{
-						renderer->QuadVertices[renderer->QuadVertexCount++] = vertices[j];
+						RendererVertex* vertex =
+							&renderer->QuadVertices[renderer->QuadVertexCount++];
+						vertex->Position = positions[j];
+						vertex->Color = command.Data.Quad.Color;
 					}
 
 					break;
