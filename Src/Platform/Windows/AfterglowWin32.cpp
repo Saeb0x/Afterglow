@@ -84,6 +84,8 @@ struct OpenGLFunctions
 	PFNGLCREATEPROGRAMPROC glCreateProgram;
 	PFNGLLINKPROGRAMPROC glLinkProgram;
 	PFNGLUSEPROGRAMPROC glUseProgram;
+	PFNGLGETPROGRAMIVPROC glGetProgramiv;
+	PFNGLGETPROGRAMINFOLOGPROC glGetProgramInfoLog;
 	PFNGLDELETEPROGRAMPROC glDeleteProgram;
 	PFNGLCREATETEXTURESPROC glCreateTextures;
 	PFNGLTEXTURESTORAGE2DPROC glTextureStorage2D;
@@ -464,6 +466,7 @@ static void* Win32GetOpenGLFunction(Win32Renderer* renderer, const char* funcNam
 	 renderer->GLFunctions.glGetShaderiv && renderer->GLFunctions.glGetShaderInfoLog &&            \
 	 renderer->GLFunctions.glCreateProgram && renderer->GLFunctions.glDeleteProgram &&             \
 	 renderer->GLFunctions.glLinkProgram && renderer->GLFunctions.glUseProgram &&                  \
+	 renderer->GLFunctions.glGetProgramiv && renderer->GLFunctions.glGetProgramInfoLog &&          \
 	 renderer->GLFunctions.glCreateTextures && renderer->GLFunctions.glTextureStorage2D &&         \
 	 renderer->GLFunctions.glTextureSubImage2D &&                                                  \
 	 renderer->GLFunctions.glProgramUniformMatrix4fv &&                                            \
@@ -526,6 +529,10 @@ static bool Win32LoadOpenGLFunctions(Win32Renderer* renderer)
 		(PFNGLLINKPROGRAMPROC)Win32GetOpenGLFunction(renderer, "glLinkProgram");
 	renderer->GLFunctions.glUseProgram =
 		(PFNGLUSEPROGRAMPROC)Win32GetOpenGLFunction(renderer, "glUseProgram");
+	renderer->GLFunctions.glGetProgramiv =
+		(PFNGLGETPROGRAMIVPROC)Win32GetOpenGLFunction(renderer, "glGetProgramiv");
+	renderer->GLFunctions.glGetProgramInfoLog =
+		(PFNGLGETPROGRAMINFOLOGPROC)Win32GetOpenGLFunction(renderer, "glGetProgramInfoLog");
 	renderer->GLFunctions.glCreateTextures =
 		(PFNGLCREATETEXTURESPROC)Win32GetOpenGLFunction(renderer, "glCreateTextures");
 	renderer->GLFunctions.glTextureStorage2D =
@@ -560,7 +567,7 @@ static void APIENTRY Win32OpenGLDebugCallback(GLenum, GLenum, GLuint, GLenum sev
 {
 	if(severity != GL_DEBUG_SEVERITY_NOTIFICATION)
 	{
-		OutputDebugStringA("[OpenGL] ");
+		OutputDebugStringA("[Afterglow] OpenGL: ");
 		OutputDebugStringA(message);
 		OutputDebugStringA("\n");
 	}
@@ -612,6 +619,11 @@ static bool Win32CreateOpenGLContext(Win32Window* window, Win32Renderer* rendere
 	wglMakeCurrent(window->DeviceContext, nullptr);
 	wglDeleteContext(dummyOpenGLContext);
 
+	if(!wglCreateContextAttribsARB)
+	{
+		return (false);
+	}
+
 	// clang-format off
 	const int32 contextAttributes[] =
 	{
@@ -658,7 +670,7 @@ static bool Win32ReadFile(const char* path, char* buffer, int32 size)
 {
 	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
 							  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
-	if(!file)
+	if(file == INVALID_HANDLE_VALUE)
 	{
 		return (false);
 	}
@@ -680,6 +692,7 @@ static bool Win32ReadFile(const char* path, char* buffer, int32 size)
 	if(!ReadFile(file, buffer, (DWORD)fileSize.QuadPart, &bytesRead, nullptr) ||
 	   bytesRead != fileSize.QuadPart)
 	{
+		CloseHandle(file);
 		return (false);
 	}
 
@@ -687,6 +700,28 @@ static bool Win32ReadFile(const char* path, char* buffer, int32 size)
 	buffer[bytesRead] = '\0';
 
 	return (true);
+}
+
+static GLuint Win32OpenGLCompileShader(Win32Renderer* renderer, GLenum type, const char* source)
+{
+	GLuint shader = renderer->GLFunctions.glCreateShader(type);
+	renderer->GLFunctions.glShaderSource(shader, 1, &source, nullptr);
+	renderer->GLFunctions.glCompileShader(shader);
+
+	GLint compileStatus = 0;
+	renderer->GLFunctions.glGetShaderiv(shader, GL_COMPILE_STATUS, &compileStatus);
+	if(!compileStatus)
+	{
+		char log[1024] = {};
+		renderer->GLFunctions.glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+		OutputDebugStringA("[Afterglow] OpenGL: Shader failed to compile:\n");
+		OutputDebugStringA(log);
+
+		renderer->GLFunctions.glDeleteShader(shader);
+		return (0);
+	}
+
+	return (shader);
 }
 
 static bool Win32CreateRenderer(Win32Renderer* renderer, Win32Window* window,
@@ -733,41 +768,25 @@ static bool Win32CreateRenderer(Win32Renderer* renderer, Win32Window* window,
 	   !Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer_fragment.glsl",
 					  fragmentShaderSourceBuffer, 512))
 	{
+		OutputDebugStringA(
+			"[Afterglow] Failed to read the shader files. They may be missing or too big.\n");
 		EndSnapshotMemory(&shadersMemory);
 		return (false);
 	}
 
-	GLuint vertexShader = renderer->GLFunctions.glCreateShader(GL_VERTEX_SHADER);
-	const char* vertexShaderSource = vertexShaderSourceBuffer;
-	renderer->GLFunctions.glShaderSource(vertexShader, 1, &vertexShaderSource, nullptr);
-	renderer->GLFunctions.glCompileShader(vertexShader);
+	GLuint vertexShader =
+		Win32OpenGLCompileShader(renderer, GL_VERTEX_SHADER, vertexShaderSourceBuffer);
+	GLuint fragmentShader =
+		Win32OpenGLCompileShader(renderer, GL_FRAGMENT_SHADER, fragmentShaderSourceBuffer);
+	EndSnapshotMemory(&shadersMemory);
 
-	GLint compileStatus = 0;
-	renderer->GLFunctions.glGetShaderiv(vertexShader, GL_COMPILE_STATUS, &compileStatus);
-	if(!compileStatus)
-	{
-		renderer->GLFunctions.glDeleteShader(vertexShader);
-		EndSnapshotMemory(&shadersMemory);
-
-		return (false);
-	}
-
-	GLuint fragmentShader = renderer->GLFunctions.glCreateShader(GL_FRAGMENT_SHADER);
-	const char* fragmentShaderSource = fragmentShaderSourceBuffer;
-	renderer->GLFunctions.glShaderSource(fragmentShader, 1, &fragmentShaderSource, nullptr);
-	renderer->GLFunctions.glCompileShader(fragmentShader);
-
-	renderer->GLFunctions.glGetShaderiv(fragmentShader, GL_COMPILE_STATUS, &compileStatus);
-	if(!compileStatus)
+	if(!vertexShader || !fragmentShader)
 	{
 		renderer->GLFunctions.glDeleteShader(vertexShader);
 		renderer->GLFunctions.glDeleteShader(fragmentShader);
 
-		EndSnapshotMemory(&shadersMemory);
 		return (false);
 	}
-
-	EndSnapshotMemory(&shadersMemory);
 
 	renderer->ShaderProgram = renderer->GLFunctions.glCreateProgram();
 	if(!renderer->ShaderProgram)
@@ -784,6 +803,19 @@ static bool Win32CreateRenderer(Win32Renderer* renderer, Win32Window* window,
 
 	renderer->GLFunctions.glDeleteShader(vertexShader);
 	renderer->GLFunctions.glDeleteShader(fragmentShader);
+
+	GLint linkStatus = 0;
+	renderer->GLFunctions.glGetProgramiv(renderer->ShaderProgram, GL_LINK_STATUS, &linkStatus);
+	if(!linkStatus)
+	{
+		char log[1024] = {};
+		renderer->GLFunctions.glGetProgramInfoLog(renderer->ShaderProgram, sizeof(log), nullptr,
+												  log);
+		OutputDebugStringA("[Afterglow] OpenGL: Shader program failed to link:\n");
+		OutputDebugStringA(log);
+
+		return (false);
+	}
 
 	renderer->ClearColor = { { { 0.25f, 0.2f, 0.2f, 1.0f } } };
 
@@ -1268,6 +1300,10 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	if(!Win32CreateWindow(&Platform->Window, instance, "Afterglow", 1280, 720) ||
 	   !Win32CreateRenderer(&Platform->Renderer, &Platform->Window, &platformMemory))
 	{
+		MessageBoxA(nullptr,
+					"Failed to start the renderer. Make sure your graphics driver is up to date "
+					"and supports OpenGL 4.5.",
+					"Afterglow", MB_TOPMOST | MB_OK | MB_ICONERROR);
 		return (-1);
 	}
 
