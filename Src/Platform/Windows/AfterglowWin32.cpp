@@ -56,6 +56,7 @@ struct Win32Window
 	WINDOWPLACEMENT Placement;
 	bool IsRunning;
 	bool ReleaseInput;
+	bool IsCursorLocked;
 };
 
 struct OpenGLFunctions
@@ -910,6 +911,29 @@ static void Win32ToggleFullscreen(Win32Window* window)
 	}
 }
 
+static void Win32SetCursorLock(Win32Window* window, bool lock)
+{
+	if(lock)
+	{
+		RECT rect;
+		GetClientRect(window->Handle, &rect);
+		MapWindowPoints(window->Handle, nullptr, (POINT*)&rect, 2);
+		ClipCursor(&rect);
+
+		if(!window->IsCursorLocked)
+		{
+			ShowCursor(FALSE);
+		}
+	}
+	else if(window->IsCursorLocked)
+	{
+		ClipCursor(nullptr);
+		ShowCursor(TRUE);
+	}
+
+	window->IsCursorLocked = lock;
+}
+
 static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WPARAM wParam,
 											 LPARAM lParam)
 {
@@ -960,6 +984,7 @@ static LRESULT CALLBACK Win32WindowProcedure(HWND windowHandle, UINT message, WP
 		case WM_ENTERSIZEMOVE:
 		{
 			Platform->Window.ReleaseInput = true;
+			Win32SetCursorLock(&Platform->Window, false);
 			Win32InputSetRumble(&Platform->Input, 0.0f, 0.0f);
 
 			return (0);
@@ -1235,6 +1260,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 		{
 			output = {};
 		}
+		Win32SetCursorLock(&Platform->Window, output.LockCursor);
 		Win32InputSetRumble(&Platform->Input, output.RumbleLow, output.RumbleHigh);
 
 		Win32BeginRenderer(&Platform->Renderer);

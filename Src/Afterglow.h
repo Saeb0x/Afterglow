@@ -137,6 +137,8 @@ struct Input
 
 struct Output
 {
+	bool LockCursor;
+
 	// NOTE(saeb): Heavy, slow motor or light, buzzy motor.
 	real32 RumbleLow;
 	real32 RumbleHigh;

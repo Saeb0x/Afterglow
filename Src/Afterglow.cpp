@@ -32,6 +32,7 @@ struct GameState
 	Player PlayerOne;
 	bool WasHittingBoundary;
 	uint32 RumbleFrames;
+	bool IsCameraMode;
 };
 
 extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
@@ -58,6 +59,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 			player->Color = { { { 0.75f, 0.87f, 1.0f, 1.0f } } };
 			gameState->WasHittingBoundary = false;
 			gameState->RumbleFrames = 0;
+			gameState->IsCameraMode = false;
 
 			gameState->IsInitialized = true;
 		}
@@ -133,6 +135,18 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		{
 			output->RumbleLow = 0.5f;
 			--gameState->RumbleFrames;
+		}
+
+		if(InputButtonPressed(&input->Keyboard.Keys[KEY_C]))
+		{
+			gameState->IsCameraMode = !gameState->IsCameraMode;
+		}
+		output->LockCursor = gameState->IsCameraMode;
+
+		if(gameState->IsCameraMode)
+		{
+			player->Position.X += input->Mouse.Delta.X;
+			player->Position.Y += input->Mouse.Delta.Y;
 		}
 	}
 }
