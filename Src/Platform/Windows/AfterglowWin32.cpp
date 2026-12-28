@@ -758,10 +758,10 @@ static bool Win32CreateRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* open
 	char* fragmentShaderSourceBuffer =
 		(char*)PushMemory(platformMemory, AG_OPENGL_SHADER_SOURCE_MAX_SIZE, alignof(char));
 
-	if(!Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer2d_vertex.glsl",
-					  vertexShaderSourceBuffer, AG_OPENGL_SHADER_SOURCE_MAX_SIZE) ||
-	   !Win32ReadFile("C:/Dev/Afterglow/Data/Shaders/renderer2d_fragment.glsl",
-					  fragmentShaderSourceBuffer, AG_OPENGL_SHADER_SOURCE_MAX_SIZE))
+	if(!Win32ReadFile("Data/Shaders/renderer2d_vertex.glsl", vertexShaderSourceBuffer,
+					  AG_OPENGL_SHADER_SOURCE_MAX_SIZE) ||
+	   !Win32ReadFile("Data/Shaders/renderer2d_fragment.glsl", fragmentShaderSourceBuffer,
+					  AG_OPENGL_SHADER_SOURCE_MAX_SIZE))
 	{
 		OutputDebugStringA(
 			"[Afterglow] Failed to read the shader files. They may be missing or too big.\n");
@@ -1125,25 +1125,6 @@ static bool Win32CheckGameDLL(Win32Game* game)
 	return (CompareFileTime(&game->LastWriteTime, &gameDLLFileData.ftLastWriteTime) != 0);
 }
 
-static void Win32LoadGame(Win32Game* game)
-{
-	WIN32_FILE_ATTRIBUTE_DATA gameDLLFileData = {};
-	if(!GetFileAttributesExA(game->DLLName, GetFileExInfoStandard, &gameDLLFileData))
-	{
-		return;
-	}
-	game->LastWriteTime = gameDLLFileData.ftLastWriteTime;
-
-	CopyFileA(game->DLLName, game->DLLTempName, FALSE);
-
-	game->Module = LoadLibraryA(game->DLLTempName);
-	if(game->Module)
-	{
-		game->GameUpdate = (GameUpdateFunc*)GetProcAddress(game->Module, "GameUpdate");
-		game->GameRender = (GameRenderFunc*)GetProcAddress(game->Module, "GameRender");
-	}
-}
-
 static void Win32UnloadGame(Win32Game* game)
 {
 	if(game->Module)
@@ -1154,6 +1135,33 @@ static void Win32UnloadGame(Win32Game* game)
 
 	game->GameUpdate = GameUpdateStub;
 	game->GameRender = GameRenderStub;
+}
+
+static void Win32LoadGame(Win32Game* game)
+{
+	WIN32_FILE_ATTRIBUTE_DATA gameDLLFileData = {};
+	if(!GetFileAttributesExA(game->DLLName, GetFileExInfoStandard, &gameDLLFileData))
+	{
+		return;
+	}
+
+	if(CopyFileA(game->DLLName, game->DLLTempName, FALSE))
+	{
+		game->LastWriteTime = gameDLLFileData.ftLastWriteTime;
+	}
+
+	game->Module = LoadLibraryA(game->DLLTempName);
+	if(game->Module)
+	{
+		game->GameUpdate = (GameUpdateFunc*)GetProcAddress(game->Module, "GameUpdate");
+		game->GameRender = (GameRenderFunc*)GetProcAddress(game->Module, "GameRender");
+	}
+
+	if(!game->GameUpdate || !game->GameRender)
+	{
+		OutputDebugStringA("[Afterglow] The game DLL is missing GameUpdate or GameRender.\n");
+		Win32UnloadGame(game);
+	}
 }
 
 static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
@@ -1271,8 +1279,23 @@ static void Win32ProcessPendingMessages(Win32Window* window, Input* gameInput)
 	}
 }
 
+static void Win32SetWorkingDirectory()
+{
+	char path[MAX_PATH] = {};
+	DWORD length = GetModuleFileNameA(nullptr, path, MAX_PATH);
+	while((length > 0) && (path[length - 1] != '\\'))
+	{
+		--length;
+	}
+	path[length] = '\0';
+
+	SetCurrentDirectoryA(path);
+}
+
 int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 {
+	Win32SetWorkingDirectory();
+
 	LPVOID memoryBaseAddress =
 		VirtualAlloc(0, AG_GIGABYTES(1), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 	if(!memoryBaseAddress)
@@ -1293,6 +1316,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 
 	Platform->Game.DLLName = "AfterglowGame.dll";
 	Platform->Game.DLLTempName = "AfterglowGameTemp.dll";
+	Win32UnloadGame(&Platform->Game);
 
 	Win32InitGameInput(&Platform->Input);
 

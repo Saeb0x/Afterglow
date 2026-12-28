@@ -15,6 +15,9 @@ set BUILD_DIR=%~dp0Build\%BUILD%
 if not exist "%BUILD_DIR%" mkdir "%BUILD_DIR%"
 pushd "%BUILD_DIR%"
 
+xcopy "%~dp0Data" "%BUILD_DIR%\Data" /S /D /I /Y /Q >nul 2>&1
+if !errorlevel! neq 0 goto error
+
 set COMMON_COMPILE_FLAGS=/nologo /std:c++14 /permissive- /W4 /WX /wd4505 /wd4201 /GR- /EHa-
 set COMMON_INCLUDES=/I"%~dp0Src"
 set COMMON_LINKER_FLAGS=/nologo /INCREMENTAL:NO
