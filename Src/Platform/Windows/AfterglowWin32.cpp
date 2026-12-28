@@ -1340,8 +1340,24 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Platform->Window.IsRunning = true;
 
 	Input gameInput = {};
+
+	LARGE_INTEGER lastPerformanceCounter = {};
+	QueryPerformanceCounter(&lastPerformanceCounter);
 	while(Platform->Window.IsRunning)
 	{
+		LARGE_INTEGER currentPerformanceCounter = {};
+		QueryPerformanceCounter(&currentPerformanceCounter);
+
+		real64 secondsElapsed =
+			((real64)currentPerformanceCounter.QuadPart - (real64)lastPerformanceCounter.QuadPart) /
+			(real64)Platform->PerformanceCounter.Frequency.QuadPart;
+		if(secondsElapsed > 0.1)
+		{
+			secondsElapsed = 0.1;
+		}
+
+		gameInput.DeltaTime = (real32)secondsElapsed;
+
 		Win32InputReset(&gameInput);
 
 		Win32ProcessPendingMessages(&Platform->Window, &gameInput);
@@ -1381,6 +1397,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 		Win32EndRenderer2D(&Platform->Renderer2D, &Platform->OpenGL);
 
 		Win32EndFrame(&Platform->Window);
+
+		lastPerformanceCounter = currentPerformanceCounter;
 	}
 
 	return (0);

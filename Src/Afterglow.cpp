@@ -1,6 +1,6 @@
 #include "Afterglow.h"
 
-#define PLAYER_SPEED 10.0f
+#define PLAYER_SPEED 500.0f
 
 enum InputDevice : uint8
 {
@@ -67,7 +67,7 @@ struct GameState
 	InputDevice ActiveDevice;
 	Player PlayerOne;
 	bool WasHittingBoundary;
-	uint32 RumbleFrames;
+	real32 RumbleTime;
 	bool IsCameraMode;
 };
 
@@ -94,7 +94,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 			player->Size.Y = 100.0f;
 			player->Color = { { { 0.75f, 0.87f, 1.0f, 1.0f } } };
 			gameState->WasHittingBoundary = false;
-			gameState->RumbleFrames = 0;
+			gameState->RumbleTime = 0.0f;
 			gameState->IsCameraMode = false;
 			gameState->ActiveDevice = INPUT_DEVICE_KEYBOARD_MOUSE;
 
@@ -112,7 +112,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		{
 			if(player->Position.Y >= 0.0f)
 			{
-				gameState->PlayerOne.Position.Y -= PLAYER_SPEED;
+				gameState->PlayerOne.Position.Y -= PLAYER_SPEED * input->DeltaTime;
 			}
 			else
 			{
@@ -126,7 +126,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		{
 			if(player->Position.Y + player->Size.Y <= input->WindowClientArea.Y)
 			{
-				gameState->PlayerOne.Position.Y += PLAYER_SPEED;
+				gameState->PlayerOne.Position.Y += PLAYER_SPEED * input->DeltaTime;
 			}
 			else
 			{
@@ -140,7 +140,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		{
 			if(player->Position.X >= 0.0f)
 			{
-				gameState->PlayerOne.Position.X -= PLAYER_SPEED;
+				gameState->PlayerOne.Position.X -= PLAYER_SPEED * input->DeltaTime;
 			}
 			else
 			{
@@ -154,7 +154,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		{
 			if(player->Position.X + player->Size.X <= input->WindowClientArea.X)
 			{
-				gameState->PlayerOne.Position.X += PLAYER_SPEED;
+				gameState->PlayerOne.Position.X += PLAYER_SPEED * input->DeltaTime;
 			}
 			else
 			{
@@ -165,18 +165,18 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 
 		if(hitBoundary && !gameState->WasHittingBoundary)
 		{
-			gameState->RumbleFrames = 10;
+			gameState->RumbleTime = 0.15f;
 		}
 		gameState->WasHittingBoundary = hitBoundary;
 
-		if(gameState->RumbleFrames > 0)
+		if(gameState->RumbleTime > 0.0f)
 		{
 			if(gameState->ActiveDevice == INPUT_DEVICE_GAMEPAD)
 			{
 				output->RumbleLow = 0.5f;
 			}
 
-			--gameState->RumbleFrames;
+			gameState->RumbleTime -= input->DeltaTime;
 		}
 
 		if(InputStatePressed(&input->Keyboard.Keys[KEY_C]))

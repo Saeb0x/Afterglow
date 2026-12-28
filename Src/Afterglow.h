@@ -146,6 +146,7 @@ struct InputGamepad
 struct Input
 {
 	Vector2 WindowClientArea;
+	real32 DeltaTime;
 
 	InputMouse Mouse;
 	InputKeyboard Keyboard;
