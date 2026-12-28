@@ -4,13 +4,12 @@
 #define NOMINMAX
 #include <windows.h>
 #include <GameInput.h>
+#include <xaudio2.h>
 #include "GL/glcorearb.h"
 #include "GL/glext.h"
 #include "GL/wglext.h"
 
 #define AG_ARRAY_COUNT(array) (sizeof(array) / sizeof((array)[0]))
-
-#define AG_OPENGL_SHADER_SOURCE_MAX_SIZE 16384
 
 typedef void GameUpdateFunc(GameMemory*, Input*, Output*);
 static void GameUpdateStub(GameMemory*, Input*, Output*)
@@ -41,6 +40,29 @@ struct Win32Input
 	IGameInputDevice* Gamepad;
 	real32 RumbleLow;
 	real32 RumbleHigh;
+};
+
+typedef HRESULT WINAPI XAudio2CreateFunc(IXAudio2**, UINT32, XAUDIO2_PROCESSOR);
+
+struct Win32Audio
+{
+	HMODULE XAudio2Module;
+	IXAudio2* XAudio2;
+	IXAudio2MasteringVoice* MasteringVoice;
+};
+
+#define AG_SOUND_FILE_MAX_SIZE AG_MEGABYTES(1)
+struct Win32Sound
+{
+	WAVEFORMATEX Format;
+	uint8* Samples;
+	uint32 Size;
+};
+
+struct WavChunk
+{
+	char Name[4];
+	uint32 Size;
 };
 
 struct Win32PerformanceCounter
@@ -102,6 +124,7 @@ struct OpenGLFunctions
 	PFNGLPOINTSIZEPROC glPointSize;
 };
 
+#define AG_OPENGL_SHADER_SOURCE_MAX_SIZE 16384
 struct Win32OpenGL
 {
 	HMODULE Module;
@@ -144,6 +167,7 @@ struct Win32Platform
 {
 	Win32Game Game;
 	Win32Input Input;
+	Win32Audio Audio;
 	Win32Window Window;
 	Win32PerformanceCounter PerformanceCounter;
 	Win32OpenGL OpenGL;
@@ -434,6 +458,49 @@ static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 	}
 }
 
+static void Win32InitAudio(Win32Audio* audio)
+{
+	if(FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
+	{
+		return;
+	}
+
+	audio->XAudio2Module = LoadLibraryExA("XAudio2_9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+	if(!audio->XAudio2Module)
+	{
+		return;
+	}
+
+	XAudio2CreateFunc* XAudio2CreateDynamic =
+		(XAudio2CreateFunc*)GetProcAddress(audio->XAudio2Module, "XAudio2Create");
+	if(!XAudio2CreateDynamic)
+	{
+		FreeLibrary(audio->XAudio2Module);
+		audio->XAudio2Module = nullptr;
+		return;
+	}
+
+	HRESULT hr = XAudio2CreateDynamic(&audio->XAudio2, 0, XAUDIO2_USE_DEFAULT_PROCESSOR);
+	if(SUCCEEDED(hr))
+	{
+		hr = audio->XAudio2->CreateMasteringVoice(&audio->MasteringVoice);
+	}
+
+	if(FAILED(hr))
+	{
+		if(audio->XAudio2)
+		{
+			audio->XAudio2->Release();
+			audio->XAudio2 = nullptr;
+		}
+
+		audio->MasteringVoice = nullptr;
+
+		FreeLibrary(audio->XAudio2Module);
+		audio->XAudio2Module = nullptr;
+	}
+}
+
 static void* Win32GetOpenGLFunction(Win32OpenGL* opengl, const char* funcName)
 {
 	void* func = (void*)wglGetProcAddress(funcName);
@@ -659,7 +726,7 @@ static bool Win32CreateOpenGLContext(Win32Window* window, Win32OpenGL* opengl, H
 	return (true);
 }
 
-static bool Win32ReadFile(const char* path, char* buffer, int32 size)
+static bool Win32ReadFile(const char* path, char* buffer, int32 size, uint32* outSize = nullptr)
 {
 	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
 							  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
@@ -692,7 +759,95 @@ static bool Win32ReadFile(const char* path, char* buffer, int32 size)
 	CloseHandle(file);
 	buffer[bytesRead] = '\0';
 
+	if(outSize)
+	{
+		*outSize = bytesRead;
+	}
+
 	return (true);
+}
+
+static uint8* Win32FindWavChunk(uint8* file, uint32 fileSize, const char* name, uint32* outSize)
+{
+	uint32 offset = 12;
+	while(offset + sizeof(WavChunk) <= fileSize)
+	{
+		WavChunk* chunk = (WavChunk*)(file + offset);
+		offset += sizeof(WavChunk);
+
+		if(chunk->Size > (fileSize - offset))
+		{
+			return (nullptr);
+		}
+
+		if(memcmp(chunk->Name, name, 4) == 0)
+		{
+			*outSize = chunk->Size;
+			return (file + offset);
+		}
+
+		offset += chunk->Size + (chunk->Size & 1);
+	}
+
+	return (nullptr);
+}
+
+static bool Win32LoadSound(Win32Sound* sound, const char* path, PlatformMemory* platformMemory)
+{
+	*sound = {};
+
+	uint8* file = (uint8*)PushMemory(platformMemory, AG_SOUND_FILE_MAX_SIZE, alignof(int16));
+	uint32 fileSize = 0;
+	if(!file || !Win32ReadFile(path, (char*)file, AG_SOUND_FILE_MAX_SIZE, &fileSize))
+	{
+		return (false);
+	}
+
+	if(fileSize < 12 || memcmp(file, "RIFF", 4) != 0 || memcmp(file + 8, "WAVE", 4) != 0)
+	{
+		return (false);
+	}
+
+	uint32 formatSize = 0;
+	uint8* format = Win32FindWavChunk(file, fileSize, "fmt ", &formatSize);
+	if(!format || formatSize < 16)
+	{
+		return (false);
+	}
+	memcpy(&sound->Format, format, 16);
+
+	sound->Samples = Win32FindWavChunk(file, fileSize, "data", &sound->Size);
+	if(!sound->Samples || sound->Size == 0)
+	{
+		return (false);
+	}
+
+	return (sound->Format.wFormatTag == WAVE_FORMAT_PCM && sound->Format.nChannels == 1 &&
+			sound->Format.nSamplesPerSec == 44100 && sound->Format.wBitsPerSample == 16);
+}
+
+static void Win32PlaySoundOnce(Win32Audio* audio, Win32Sound* sound)
+{
+	if(!audio->XAudio2)
+	{
+		return;
+	}
+
+	IXAudio2SourceVoice* voice = nullptr;
+	if(FAILED(audio->XAudio2->CreateSourceVoice(&voice, &sound->Format)))
+	{
+		return;
+	}
+
+	XAUDIO2_BUFFER buffer = {};
+	buffer.Flags = XAUDIO2_END_OF_STREAM;
+	buffer.AudioBytes = sound->Size;
+	buffer.pAudioData = sound->Samples;
+
+	if(SUCCEEDED(voice->SubmitSourceBuffer(&buffer)))
+	{
+		voice->Start();
+	}
 }
 
 static GLuint Win32OpenGLCompileShader(Win32OpenGL* opengl, GLenum type, const char* source)
@@ -1319,6 +1474,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Win32UnloadGame(&Platform->Game);
 
 	Win32InitGameInput(&Platform->Input);
+	Win32InitAudio(&Platform->Audio);
 
 	QueryPerformanceFrequency(&Platform->PerformanceCounter.Frequency);
 
@@ -1338,6 +1494,12 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Win32ToggleFullscreen(&Platform->Window);
 	ShowWindow(Platform->Window.Handle, SW_SHOW);
 	Platform->Window.IsRunning = true;
+
+	Win32Sound hitSound;
+	if(Win32LoadSound(&hitSound, "Data/Audio/hit.wav", &platformMemory))
+	{
+		Win32PlaySoundOnce(&Platform->Audio, &hitSound);
+	}
 
 	Input gameInput = {};
 
