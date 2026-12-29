@@ -164,8 +164,7 @@ struct Win32Renderer2D
 	GLuint VertexArray;
 	GLuint Buffer;
 	GLuint ShaderProgram;
-	GLuint WhiteTexture;
-	GLuint TestTexture;
+	GLuint Textures[TEXTURE_COUNT];
 	Matrix4 ViewProjectionMatrix;
 
 	Renderer2DVertex PointVertices[AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES];
@@ -176,6 +175,7 @@ struct Win32Renderer2D
 
 	Renderer2DVertex QuadVertices[AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES];
 	uint16 QuadVertexCount;
+	Texture QuadTextures[AG_RENDERER2D_MAX_QUADS];
 
 	DrawCommandList DrawCommandList;
 };
@@ -1031,6 +1031,27 @@ static GLuint Win32CreateTexture(Win32OpenGL* opengl, const wchar_t* path,
 	return (texture);
 }
 
+static void Win32LoadTextures(Win32Renderer2D* renderer2d, Win32OpenGL* opengl,
+							  PlatformMemory* platformMemory)
+{
+	const wchar_t* paths[TEXTURE_COUNT] = {};
+	paths[TEXTURE_SMILEY] = L"Data/Images/smiley.png";
+
+	for(uint32 textureIndex = TEXTURE_WHITE + 1; textureIndex < TEXTURE_COUNT; ++textureIndex)
+	{
+		GLuint texture = Win32CreateTexture(opengl, paths[textureIndex], platformMemory);
+		if(!texture)
+		{
+			texture = renderer2d->Textures[TEXTURE_WHITE];
+			OutputDebugStringA("[Afterglow] Renderer: Failed to load a texture: ");
+			OutputDebugStringW(paths[textureIndex]);
+			OutputDebugStringA("\n");
+		}
+
+		renderer2d->Textures[textureIndex] = texture;
+	}
+}
+
 static GLuint Win32OpenGLCompileShader(Win32OpenGL* opengl, GLenum type, const char* source)
 {
 	GLuint shader = opengl->Functions.glCreateShader(type);
@@ -1094,7 +1115,7 @@ static bool Win32CreateRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* open
 	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 2);
 
 	uint32 whitePixel = 0xFFFFFFFF;
-	renderer2d->WhiteTexture = Win32OpenGLCreateTexture(opengl, &whitePixel, 1, 1);
+	renderer2d->Textures[TEXTURE_WHITE] = Win32OpenGLCreateTexture(opengl, &whitePixel, 1, 1);
 
 	MemorySnapshot shadersMemory = SnapshotMemory(platformMemory);
 
@@ -1232,6 +1253,13 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 						break;
 					}
 
+					Texture texture = command.Data.Quad.TextureID;
+					if(texture >= TEXTURE_COUNT)
+					{
+						texture = TEXTURE_WHITE;
+					}
+					renderer2d->QuadTextures[renderer2d->QuadVertexCount / 6] = texture;
+
 					real32 left = command.Data.Quad.Position.X;
 					real32 top = command.Data.Quad.Position.Y;
 					real32 right = left + command.Data.Quad.Size.X;
@@ -1294,14 +1322,28 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 
 		if(renderer2d->QuadVertexCount > 0)
 		{
-			opengl->Functions.glBindTextureUnit(
-				0, renderer2d->TestTexture ? renderer2d->TestTexture : renderer2d->WhiteTexture);
-			opengl->Functions.glDrawArrays(
-				GL_TRIANGLES, renderer2d->PointVertexCount + renderer2d->LineVertexCount,
-				renderer2d->QuadVertexCount);
+			uint32 firstQuadVertex = renderer2d->PointVertexCount + renderer2d->LineVertexCount;
+			uint32 quadCount = renderer2d->QuadVertexCount / 6;
+			uint32 start = 0;
+			while(start < quadCount)
+			{
+				Texture texture = renderer2d->QuadTextures[start];
+
+				uint32 end = start + 1;
+				while(end < quadCount && renderer2d->QuadTextures[end] == texture)
+				{
+					++end;
+				}
+
+				opengl->Functions.glBindTextureUnit(0, renderer2d->Textures[texture]);
+				opengl->Functions.glDrawArrays(GL_TRIANGLES, firstQuadVertex + start * 6,
+											   (end - start) * 6);
+
+				start = end;
+			}
 		}
 
-		opengl->Functions.glBindTextureUnit(0, renderer2d->WhiteTexture);
+		opengl->Functions.glBindTextureUnit(0, renderer2d->Textures[TEXTURE_WHITE]);
 
 		if(renderer2d->LineVertexCount > 0)
 		{
@@ -1694,8 +1736,7 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	ShowWindow(Platform->Window.Handle, SW_SHOW);
 	Platform->Window.IsRunning = true;
 
-	Platform->Renderer2D.TestTexture =
-		Win32CreateTexture(&Platform->OpenGL, L"Data/Images/image.png", &platformMemory);
+	Win32LoadTextures(&Platform->Renderer2D, &Platform->OpenGL, &platformMemory);
 
 	Input gameInput = {};
 

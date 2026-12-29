@@ -191,6 +191,14 @@ inline void PushSound(Output* output, Sound id, real32 volume)
 	++output->SoundCount;
 }
 
+enum Texture : uint8
+{
+	TEXTURE_WHITE,
+	TEXTURE_SMILEY,
+
+	TEXTURE_COUNT
+};
+
 enum DrawCommandPrimitive
 {
 	DRAW_COMMAND_PRIMITIVE_POINT,
@@ -221,6 +229,7 @@ struct DrawCommand
 			Vector2 Position;
 			Vector2 Size;
 			Vector4 Color;
+			Texture TextureID;
 		} Quad;
 
 	} Data;
@@ -264,16 +273,23 @@ inline void DrawLine(DrawCommandList* drawCommandList, Vector2 start, Vector2 en
 	PushDrawCommandList(drawCommandList, drawCommand);
 }
 
-inline void DrawQuad(DrawCommandList* drawCommandList, Vector2 position, Vector2 size,
-					 Vector4 color)
+inline void DrawTexturedQuad(DrawCommandList* drawCommandList, Vector2 position, Vector2 size,
+							 Texture texture, Vector4 color)
 {
 	DrawCommand drawCommand;
 	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_QUAD;
 	drawCommand.Data.Quad.Position = position;
 	drawCommand.Data.Quad.Size = size;
 	drawCommand.Data.Quad.Color = color;
+	drawCommand.Data.Quad.TextureID = texture;
 
 	PushDrawCommandList(drawCommandList, drawCommand);
+}
+
+inline void DrawQuad(DrawCommandList* drawCommandList, Vector2 position, Vector2 size,
+					 Vector4 color)
+{
+	DrawTexturedQuad(drawCommandList, position, size, TEXTURE_WHITE, color);
 }
 
 #endif
