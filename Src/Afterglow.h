@@ -153,6 +153,20 @@ struct Input
 	InputGamepad Gamepad;
 };
 
+enum Sound : uint8
+{
+	SOUND_HIT,
+
+	SOUND_COUNT
+};
+
+struct SoundCommand
+{
+	Sound ID;
+	real32 Volume;
+};
+
+#define AG_MAX_SOUND_COMMANDS 32
 struct Output
 {
 	bool LockCursor;
@@ -160,7 +174,22 @@ struct Output
 	// NOTE(saeb): Heavy, slow motor or light, buzzy motor.
 	real32 RumbleLow;
 	real32 RumbleHigh;
+
+	SoundCommand Sounds[AG_MAX_SOUND_COMMANDS];
+	uint8 SoundCount;
 };
+
+inline void PushSound(Output* output, Sound id, real32 volume)
+{
+	if(output->SoundCount >= AG_MAX_SOUND_COMMANDS)
+	{
+		return;
+	}
+
+	output->Sounds[output->SoundCount].ID = id;
+	output->Sounds[output->SoundCount].Volume = volume;
+	++output->SoundCount;
+}
 
 enum DrawCommandPrimitive
 {

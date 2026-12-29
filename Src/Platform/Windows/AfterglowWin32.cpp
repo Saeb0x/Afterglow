@@ -44,19 +44,25 @@ struct Win32Input
 
 typedef HRESULT WINAPI XAudio2CreateFunc(IXAudio2**, UINT32, XAUDIO2_PROCESSOR);
 
-struct Win32Audio
-{
-	HMODULE XAudio2Module;
-	IXAudio2* XAudio2;
-	IXAudio2MasteringVoice* MasteringVoice;
-};
-
 #define AG_SOUND_FILE_MAX_SIZE AG_MEGABYTES(1)
 struct Win32Sound
 {
 	WAVEFORMATEX Format;
 	uint8* Samples;
 	uint32 Size;
+};
+
+#define AG_AUDIO_MAX_VOICES 32
+#define AG_AUDIO_CHANNELS 1
+#define AG_AUDIO_SAMPLE_RATE 44100
+#define AG_AUDIO_BITS_PER_SAMPLE 16
+struct Win32Audio
+{
+	HMODULE XAudio2Module;
+	IXAudio2* XAudio2;
+	IXAudio2MasteringVoice* MasteringVoice;
+	IXAudio2SourceVoice* Voices[AG_AUDIO_MAX_VOICES];
+	Win32Sound Sounds[SOUND_COUNT];
 };
 
 struct WavChunk
@@ -498,6 +504,24 @@ static void Win32InitAudio(Win32Audio* audio)
 
 		FreeLibrary(audio->XAudio2Module);
 		audio->XAudio2Module = nullptr;
+
+		return;
+	}
+
+	WAVEFORMATEX format = {};
+	format.wFormatTag = WAVE_FORMAT_PCM;
+	format.nChannels = AG_AUDIO_CHANNELS;
+	format.nSamplesPerSec = AG_AUDIO_SAMPLE_RATE;
+	format.wBitsPerSample = AG_AUDIO_BITS_PER_SAMPLE;
+	format.nBlockAlign = (AG_AUDIO_CHANNELS * AG_AUDIO_BITS_PER_SAMPLE) / 8;
+	format.nAvgBytesPerSec = AG_AUDIO_SAMPLE_RATE * format.nBlockAlign;
+
+	for(uint8 voiceIndex = 0; voiceIndex < AG_AUDIO_MAX_VOICES; ++voiceIndex)
+	{
+		if(FAILED(audio->XAudio2->CreateSourceVoice(&audio->Voices[voiceIndex], &format)))
+		{
+			audio->Voices[voiceIndex] = nullptr;
+		}
 	}
 }
 
@@ -822,31 +846,65 @@ static bool Win32LoadSound(Win32Sound* sound, const char* path, PlatformMemory* 
 		return (false);
 	}
 
-	return (sound->Format.wFormatTag == WAVE_FORMAT_PCM && sound->Format.nChannels == 1 &&
-			sound->Format.nSamplesPerSec == 44100 && sound->Format.wBitsPerSample == 16);
+	return (sound->Format.wFormatTag == WAVE_FORMAT_PCM &&
+			sound->Format.nChannels == AG_AUDIO_CHANNELS &&
+			sound->Format.nSamplesPerSec == AG_AUDIO_SAMPLE_RATE &&
+			sound->Format.wBitsPerSample == AG_AUDIO_BITS_PER_SAMPLE);
 }
 
-static void Win32PlaySoundOnce(Win32Audio* audio, Win32Sound* sound)
+static void Win32LoadSounds(Win32Audio* audio, PlatformMemory* platformMemory)
 {
-	if(!audio->XAudio2)
+	const char* paths[SOUND_COUNT] = {};
+	paths[SOUND_HIT] = "Data/Audio/hit.wav";
+
+	for(uint32 soundIndex = 0; soundIndex < SOUND_COUNT; ++soundIndex)
+	{
+		if(!Win32LoadSound(&audio->Sounds[soundIndex], paths[soundIndex], platformMemory))
+		{
+			audio->Sounds[soundIndex] = {};
+			OutputDebugStringA("[Afterglow] Audio: Failed to load a sound: ");
+			OutputDebugStringA(paths[soundIndex]);
+			OutputDebugStringA("\n");
+		}
+	}
+}
+
+static void Win32PlaySound(Win32Audio* audio, Sound id, real32 volume)
+{
+	if(id >= SOUND_COUNT || audio->Sounds[id].Size == 0)
 	{
 		return;
 	}
 
-	IXAudio2SourceVoice* voice = nullptr;
-	if(FAILED(audio->XAudio2->CreateSourceVoice(&voice, &sound->Format)))
+	Win32Sound* sound = &audio->Sounds[id];
+
+	for(uint8 voiceIndex = 0; voiceIndex < AG_AUDIO_MAX_VOICES; ++voiceIndex)
 	{
+		IXAudio2SourceVoice* voice = audio->Voices[voiceIndex];
+		if(!voice)
+		{
+			continue;
+		}
+
+		XAUDIO2_VOICE_STATE state = {};
+		voice->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+		if(state.BuffersQueued > 0)
+		{
+			continue;
+		}
+
+		XAUDIO2_BUFFER buffer = {};
+		buffer.Flags = XAUDIO2_END_OF_STREAM;
+		buffer.AudioBytes = sound->Size;
+		buffer.pAudioData = sound->Samples;
+
+		voice->SetVolume(volume);
+		if(SUCCEEDED(voice->SubmitSourceBuffer(&buffer)))
+		{
+			voice->Start();
+		}
+
 		return;
-	}
-
-	XAUDIO2_BUFFER buffer = {};
-	buffer.Flags = XAUDIO2_END_OF_STREAM;
-	buffer.AudioBytes = sound->Size;
-	buffer.pAudioData = sound->Samples;
-
-	if(SUCCEEDED(voice->SubmitSourceBuffer(&buffer)))
-	{
-		voice->Start();
 	}
 }
 
@@ -1476,6 +1534,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Win32InitGameInput(&Platform->Input);
 	Win32InitAudio(&Platform->Audio);
 
+	Win32LoadSounds(&Platform->Audio, &platformMemory);
+
 	QueryPerformanceFrequency(&Platform->PerformanceCounter.Frequency);
 
 	if(!Win32CreateWindow(&Platform->Window, instance, "Afterglow", 1280, 720) ||
@@ -1494,12 +1554,6 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Win32ToggleFullscreen(&Platform->Window);
 	ShowWindow(Platform->Window.Handle, SW_SHOW);
 	Platform->Window.IsRunning = true;
-
-	Win32Sound hitSound;
-	if(Win32LoadSound(&hitSound, "Data/Audio/hit.wav", &platformMemory))
-	{
-		Win32PlaySoundOnce(&Platform->Audio, &hitSound);
-	}
 
 	Input gameInput = {};
 
@@ -1549,8 +1603,16 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 		{
 			output = {};
 		}
+
 		Win32SetCursorLock(&Platform->Window, output.LockCursor);
+
 		Win32InputSetRumble(&Platform->Input, output.RumbleLow, output.RumbleHigh);
+
+		for(uint32 soundIndex = 0; soundIndex < output.SoundCount; ++soundIndex)
+		{
+			Win32PlaySound(&Platform->Audio, output.Sounds[soundIndex].ID,
+						   output.Sounds[soundIndex].Volume);
+		}
 
 		Win32BeginFrame(&Platform->OpenGL);
 

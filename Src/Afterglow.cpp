@@ -166,6 +166,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 		if(hitBoundary && !gameState->WasHittingBoundary)
 		{
 			gameState->RumbleTime = 0.15f;
+			PushSound(output, SOUND_HIT, 0.8f);
 		}
 		gameState->WasHittingBoundary = hitBoundary;
 
