@@ -44,7 +44,6 @@ struct Win32Input
 
 typedef HRESULT WINAPI XAudio2CreateFunc(IXAudio2**, UINT32, XAUDIO2_PROCESSOR);
 
-#define AG_SOUND_FILE_MAX_SIZE AG_MEGABYTES(1)
 struct Win32Sound
 {
 	WAVEFORMATEX Format;
@@ -130,7 +129,6 @@ struct OpenGLFunctions
 	PFNGLPOINTSIZEPROC glPointSize;
 };
 
-#define AG_OPENGL_SHADER_SOURCE_MAX_SIZE 16384
 struct Win32OpenGL
 {
 	HMODULE Module;
@@ -750,26 +748,28 @@ static bool Win32CreateOpenGLContext(Win32Window* window, Win32OpenGL* opengl, H
 	return (true);
 }
 
-static bool Win32ReadFile(const char* path, char* buffer, int32 size, uint32* outSize = nullptr)
+static uint8* Win32ReadEntireFile(const char* filePath, MemoryArena* arena, uint64 dataAlignment,
+								  uint32* outFileSize = nullptr)
 {
-	HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+	HANDLE file = CreateFileA(filePath, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
 							  FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, nullptr);
 	if(file == INVALID_HANDLE_VALUE)
 	{
-		return (false);
+		return (nullptr);
 	}
 
 	LARGE_INTEGER fileSize = {};
-	if(!GetFileSizeEx(file, &fileSize))
+	if(!GetFileSizeEx(file, &fileSize) || fileSize.QuadPart <= 0)
 	{
 		CloseHandle(file);
-		return (false);
+		return (nullptr);
 	}
 
-	if(fileSize.QuadPart < 0 || fileSize.QuadPart >= size)
+	uint8* buffer = (uint8*)PushMemory(arena, (uint64)fileSize.QuadPart + 1, dataAlignment);
+	if(!buffer)
 	{
 		CloseHandle(file);
-		return (false);
+		return (nullptr);
 	}
 
 	DWORD bytesRead = 0;
@@ -777,18 +777,18 @@ static bool Win32ReadFile(const char* path, char* buffer, int32 size, uint32* ou
 	   bytesRead != fileSize.QuadPart)
 	{
 		CloseHandle(file);
-		return (false);
+		return (nullptr);
 	}
 
 	CloseHandle(file);
 	buffer[bytesRead] = '\0';
 
-	if(outSize)
+	if(outFileSize)
 	{
-		*outSize = bytesRead;
+		*outFileSize = bytesRead;
 	}
 
-	return (true);
+	return (buffer);
 }
 
 static uint8* Win32FindWavChunk(uint8* file, uint32 fileSize, const char* name, uint32* outSize)
@@ -816,13 +816,14 @@ static uint8* Win32FindWavChunk(uint8* file, uint32 fileSize, const char* name, 
 	return (nullptr);
 }
 
-static bool Win32LoadSound(Win32Sound* sound, const char* path, PlatformMemory* platformMemory)
+static bool Win32LoadSound(Win32Sound* sound, const char* soundFilePath,
+						   PlatformMemory* platformMemory)
 {
 	*sound = {};
 
-	uint8* file = (uint8*)PushMemory(platformMemory, AG_SOUND_FILE_MAX_SIZE, alignof(int16));
 	uint32 fileSize = 0;
-	if(!file || !Win32ReadFile(path, (char*)file, AG_SOUND_FILE_MAX_SIZE, &fileSize))
+	uint8* file = Win32ReadEntireFile(soundFilePath, platformMemory, alignof(WavChunk), &fileSize);
+	if(!file)
 	{
 		return (false);
 	}
@@ -966,26 +967,22 @@ static bool Win32CreateRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* open
 	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 1);
 
 	MemorySnapshot shadersMemory = SnapshotMemory(platformMemory);
-	char* vertexShaderSourceBuffer =
-		(char*)PushMemory(platformMemory, AG_OPENGL_SHADER_SOURCE_MAX_SIZE, alignof(char));
-	char* fragmentShaderSourceBuffer =
-		(char*)PushMemory(platformMemory, AG_OPENGL_SHADER_SOURCE_MAX_SIZE, alignof(char));
 
-	if(!Win32ReadFile("Data/Shaders/renderer2d_vertex.glsl", vertexShaderSourceBuffer,
-					  AG_OPENGL_SHADER_SOURCE_MAX_SIZE) ||
-	   !Win32ReadFile("Data/Shaders/renderer2d_fragment.glsl", fragmentShaderSourceBuffer,
-					  AG_OPENGL_SHADER_SOURCE_MAX_SIZE))
+	char* vertexShaderSource = (char*)Win32ReadEntireFile("Data/Shaders/renderer2d_vertex.glsl",
+														  platformMemory, alignof(char));
+	char* fragmentShaderSource = (char*)Win32ReadEntireFile("Data/Shaders/renderer2d_fragment.glsl",
+															platformMemory, alignof(char));
+
+	if(!vertexShaderSource || !fragmentShaderSource)
 	{
-		OutputDebugStringA(
-			"[Afterglow] Failed to read the shader files. They may be missing or too big.\n");
+		OutputDebugStringA("[Afterglow] Failed to read the shader files.\n");
 		EndSnapshotMemory(&shadersMemory);
 		return (false);
 	}
 
-	GLuint vertexShader =
-		Win32OpenGLCompileShader(opengl, GL_VERTEX_SHADER, vertexShaderSourceBuffer);
+	GLuint vertexShader = Win32OpenGLCompileShader(opengl, GL_VERTEX_SHADER, vertexShaderSource);
 	GLuint fragmentShader =
-		Win32OpenGLCompileShader(opengl, GL_FRAGMENT_SHADER, fragmentShaderSourceBuffer);
+		Win32OpenGLCompileShader(opengl, GL_FRAGMENT_SHADER, fragmentShaderSource);
 	EndSnapshotMemory(&shadersMemory);
 
 	if(!vertexShader || !fragmentShader)
