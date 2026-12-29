@@ -5,6 +5,7 @@
 #include <windows.h>
 #include <GameInput.h>
 #include <xaudio2.h>
+#include <wincodec.h>
 #include "GL/glcorearb.h"
 #include "GL/glext.h"
 #include "GL/wglext.h"
@@ -118,6 +119,8 @@ struct OpenGLFunctions
 	PFNGLCREATETEXTURESPROC glCreateTextures;
 	PFNGLTEXTURESTORAGE2DPROC glTextureStorage2D;
 	PFNGLTEXTURESUBIMAGE2DPROC glTextureSubImage2D;
+	PFNGLBINDTEXTUREUNITPROC glBindTextureUnit;
+	PFNGLTEXTUREPARAMETERIPROC glTextureParameteri;
 	PFNGLPROGRAMUNIFORMMATRIX4FVPROC glProgramUniformMatrix4fv;
 	PFNGLPROGRAMUNIFORM1FPROC glProgramUniform1f;
 	PFNGLPROGRAMUNIFORM1IPROC glProgramUniform1i;
@@ -136,9 +139,17 @@ struct Win32OpenGL
 	OpenGLFunctions Functions;
 };
 
+struct Win32Image
+{
+	uint8* Pixels;
+	uint32 Width;
+	uint32 Height;
+};
+
 struct Renderer2DVertex
 {
 	Vector2 Position;
+	Vector2 TextureCoordinates;
 	Vector4 Color;
 };
 
@@ -153,6 +164,8 @@ struct Win32Renderer2D
 	GLuint VertexArray;
 	GLuint Buffer;
 	GLuint ShaderProgram;
+	GLuint WhiteTexture;
+	GLuint TestTexture;
 	Matrix4 ViewProjectionMatrix;
 
 	Renderer2DVertex PointVertices[AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES];
@@ -464,11 +477,6 @@ static void Win32InputPollGamepad(Win32Input* input, Input* gameInput)
 
 static void Win32InitAudio(Win32Audio* audio)
 {
-	if(FAILED(CoInitializeEx(nullptr, COINIT_MULTITHREADED)))
-	{
-		return;
-	}
-
 	audio->XAudio2Module = LoadLibraryExA("XAudio2_9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
 	if(!audio->XAudio2Module)
 	{
@@ -521,231 +529,6 @@ static void Win32InitAudio(Win32Audio* audio)
 			audio->Voices[voiceIndex] = nullptr;
 		}
 	}
-}
-
-static void* Win32GetOpenGLFunction(Win32OpenGL* opengl, const char* funcName)
-{
-	void* func = (void*)wglGetProcAddress(funcName);
-	if(!func || ((iaddress)func == 1) || ((iaddress)func == 2) || ((iaddress)func == 3) ||
-	   ((iaddress)func == -1))
-	{
-		if(!opengl->Module)
-		{
-			opengl->Module = LoadLibraryExA("Opengl32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
-			if(!opengl->Module)
-			{
-				return (nullptr);
-			}
-		}
-
-		func = (void*)GetProcAddress(opengl->Module, funcName);
-	}
-
-	return (func);
-}
-
-#define AG_OPENGL_FUNCTIONS_CHECK(opengl)                                                          \
-	(opengl->Functions.glClearBufferfv && opengl->Functions.glClearBufferfi &&                     \
-	 opengl->Functions.glCreateVertexArrays && opengl->Functions.glDeleteVertexArrays &&           \
-	 opengl->Functions.glBindVertexArray && opengl->Functions.glCreateBuffers &&                   \
-	 opengl->Functions.glDeleteBuffers && opengl->Functions.glNamedBufferStorage &&                \
-	 opengl->Functions.glNamedBufferSubData && opengl->Functions.glVertexArrayVertexBuffer &&      \
-	 opengl->Functions.glVertexArrayAttribFormat &&                                                \
-	 opengl->Functions.glVertexArrayAttribBinding &&                                               \
-	 opengl->Functions.glEnableVertexArrayAttrib && opengl->Functions.glCreateShader &&            \
-	 opengl->Functions.glDeleteShader && opengl->Functions.glShaderSource &&                       \
-	 opengl->Functions.glCompileShader && opengl->Functions.glAttachShader &&                      \
-	 opengl->Functions.glGetShaderiv && opengl->Functions.glGetShaderInfoLog &&                    \
-	 opengl->Functions.glCreateProgram && opengl->Functions.glDeleteProgram &&                     \
-	 opengl->Functions.glLinkProgram && opengl->Functions.glUseProgram &&                          \
-	 opengl->Functions.glGetProgramiv && opengl->Functions.glGetProgramInfoLog &&                  \
-	 opengl->Functions.glCreateTextures && opengl->Functions.glTextureStorage2D &&                 \
-	 opengl->Functions.glTextureSubImage2D && opengl->Functions.glProgramUniformMatrix4fv &&       \
-	 opengl->Functions.glProgramUniform1f && opengl->Functions.glProgramUniform1i &&               \
-	 opengl->Functions.glDrawArrays && opengl->Functions.glViewport &&                             \
-	 opengl->Functions.glEnable && opengl->Functions.glDebugMessageCallback &&                     \
-	 opengl->Functions.glBlendFunc && opengl->Functions.glPointSize)
-
-static bool Win32LoadOpenGLFunctions(Win32OpenGL* opengl)
-{
-	opengl->Functions.glClearBufferfv =
-		(PFNGLCLEARBUFFERFVPROC)Win32GetOpenGLFunction(opengl, "glClearBufferfv");
-	opengl->Functions.glClearBufferfi =
-		(PFNGLCLEARBUFFERFIPROC)Win32GetOpenGLFunction(opengl, "glClearBufferfi");
-	opengl->Functions.glCreateVertexArrays =
-		(PFNGLCREATEVERTEXARRAYSPROC)Win32GetOpenGLFunction(opengl, "glCreateVertexArrays");
-	opengl->Functions.glDeleteVertexArrays =
-		(PFNGLDELETEVERTEXARRAYSPROC)Win32GetOpenGLFunction(opengl, "glDeleteVertexArrays");
-	opengl->Functions.glBindVertexArray =
-		(PFNGLBINDVERTEXARRAYPROC)Win32GetOpenGLFunction(opengl, "glBindVertexArray");
-	opengl->Functions.glCreateBuffers =
-		(PFNGLCREATEBUFFERSPROC)Win32GetOpenGLFunction(opengl, "glCreateBuffers");
-	opengl->Functions.glDeleteBuffers =
-		(PFNGLDELETEBUFFERSPROC)Win32GetOpenGLFunction(opengl, "glDeleteBuffers");
-	opengl->Functions.glNamedBufferStorage =
-		(PFNGLNAMEDBUFFERSTORAGEPROC)Win32GetOpenGLFunction(opengl, "glNamedBufferStorage");
-	opengl->Functions.glNamedBufferSubData =
-		(PFNGLNAMEDBUFFERSUBDATAPROC)Win32GetOpenGLFunction(opengl, "glNamedBufferSubData");
-	opengl->Functions.glVertexArrayVertexBuffer =
-		(PFNGLVERTEXARRAYVERTEXBUFFERPROC)Win32GetOpenGLFunction(opengl,
-																 "glVertexArrayVertexBuffer");
-	opengl->Functions.glVertexArrayAttribFormat =
-		(PFNGLVERTEXARRAYATTRIBFORMATPROC)Win32GetOpenGLFunction(opengl,
-																 "glVertexArrayAttribFormat");
-	opengl->Functions.glVertexArrayAttribBinding =
-		(PFNGLVERTEXARRAYATTRIBBINDINGPROC)Win32GetOpenGLFunction(opengl,
-																  "glVertexArrayAttribBinding");
-	opengl->Functions.glEnableVertexArrayAttrib =
-		(PFNGLENABLEVERTEXARRAYATTRIBPROC)Win32GetOpenGLFunction(opengl,
-																 "glEnableVertexArrayAttrib");
-	opengl->Functions.glCreateShader =
-		(PFNGLCREATESHADERPROC)Win32GetOpenGLFunction(opengl, "glCreateShader");
-	opengl->Functions.glDeleteShader =
-		(PFNGLDELETESHADERPROC)Win32GetOpenGLFunction(opengl, "glDeleteShader");
-	opengl->Functions.glShaderSource =
-		(PFNGLSHADERSOURCEPROC)Win32GetOpenGLFunction(opengl, "glShaderSource");
-	opengl->Functions.glCompileShader =
-		(PFNGLCOMPILESHADERPROC)Win32GetOpenGLFunction(opengl, "glCompileShader");
-	opengl->Functions.glAttachShader =
-		(PFNGLATTACHSHADERPROC)Win32GetOpenGLFunction(opengl, "glAttachShader");
-	opengl->Functions.glGetShaderiv =
-		(PFNGLGETSHADERIVPROC)Win32GetOpenGLFunction(opengl, "glGetShaderiv");
-	opengl->Functions.glGetShaderInfoLog =
-		(PFNGLGETSHADERINFOLOGPROC)Win32GetOpenGLFunction(opengl, "glGetShaderInfoLog");
-	opengl->Functions.glCreateProgram =
-		(PFNGLCREATEPROGRAMPROC)Win32GetOpenGLFunction(opengl, "glCreateProgram");
-	opengl->Functions.glDeleteProgram =
-		(PFNGLDELETEPROGRAMPROC)Win32GetOpenGLFunction(opengl, "glDeleteProgram");
-	opengl->Functions.glLinkProgram =
-		(PFNGLLINKPROGRAMPROC)Win32GetOpenGLFunction(opengl, "glLinkProgram");
-	opengl->Functions.glUseProgram =
-		(PFNGLUSEPROGRAMPROC)Win32GetOpenGLFunction(opengl, "glUseProgram");
-	opengl->Functions.glGetProgramiv =
-		(PFNGLGETPROGRAMIVPROC)Win32GetOpenGLFunction(opengl, "glGetProgramiv");
-	opengl->Functions.glGetProgramInfoLog =
-		(PFNGLGETPROGRAMINFOLOGPROC)Win32GetOpenGLFunction(opengl, "glGetProgramInfoLog");
-	opengl->Functions.glCreateTextures =
-		(PFNGLCREATETEXTURESPROC)Win32GetOpenGLFunction(opengl, "glCreateTextures");
-	opengl->Functions.glTextureStorage2D =
-		(PFNGLTEXTURESTORAGE2DPROC)Win32GetOpenGLFunction(opengl, "glTextureStorage2D");
-	opengl->Functions.glTextureSubImage2D =
-		(PFNGLTEXTURESUBIMAGE2DPROC)Win32GetOpenGLFunction(opengl, "glTextureSubImage2D");
-	opengl->Functions.glProgramUniformMatrix4fv =
-		(PFNGLPROGRAMUNIFORMMATRIX4FVPROC)Win32GetOpenGLFunction(opengl,
-																 "glProgramUniformMatrix4fv");
-	opengl->Functions.glProgramUniform1f =
-		(PFNGLPROGRAMUNIFORM1FPROC)Win32GetOpenGLFunction(opengl, "glProgramUniform1f");
-	opengl->Functions.glProgramUniform1i =
-		(PFNGLPROGRAMUNIFORM1IPROC)Win32GetOpenGLFunction(opengl, "glProgramUniform1i");
-	opengl->Functions.glDrawArrays =
-		(PFNGLDRAWARRAYSPROC)Win32GetOpenGLFunction(opengl, "glDrawArrays");
-	opengl->Functions.glViewport = (PFNGLVIEWPORTPROC)Win32GetOpenGLFunction(opengl, "glViewport");
-	opengl->Functions.glEnable = (PFNGLENABLEPROC)Win32GetOpenGLFunction(opengl, "glEnable");
-	opengl->Functions.glDebugMessageCallback =
-		(PFNGLDEBUGMESSAGECALLBACKPROC)Win32GetOpenGLFunction(opengl, "glDebugMessageCallback");
-	opengl->Functions.glBlendFunc =
-		(PFNGLBLENDFUNCPROC)Win32GetOpenGLFunction(opengl, "glBlendFunc");
-	opengl->Functions.glPointSize =
-		(PFNGLPOINTSIZEPROC)Win32GetOpenGLFunction(opengl, "glPointSize");
-
-	return (AG_OPENGL_FUNCTIONS_CHECK(opengl));
-}
-
-#if AG_DEBUG
-static void APIENTRY Win32OpenGLDebugCallback(GLenum, GLenum, GLuint, GLenum severity, GLsizei,
-											  const GLchar* message, const void*)
-{
-	if(severity != GL_DEBUG_SEVERITY_NOTIFICATION)
-	{
-		OutputDebugStringA("[Afterglow] OpenGL: ");
-		OutputDebugStringA(message);
-		OutputDebugStringA("\n");
-	}
-}
-#endif
-
-static bool Win32CreateOpenGLContext(Win32Window* window, Win32OpenGL* opengl, HWND windowHandle)
-{
-	PIXELFORMATDESCRIPTOR desiredPixelFormat = {};
-	desiredPixelFormat.nSize = sizeof(PIXELFORMATDESCRIPTOR);
-	desiredPixelFormat.nVersion = 1;
-	desiredPixelFormat.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
-	desiredPixelFormat.iPixelType = PFD_TYPE_RGBA;
-	desiredPixelFormat.cColorBits = 24;
-	desiredPixelFormat.cAlphaBits = 8;
-	desiredPixelFormat.cDepthBits = 24;
-	desiredPixelFormat.cStencilBits = 8;
-
-	window->DeviceContext = GetDC(windowHandle);
-	if(!window->DeviceContext)
-	{
-		return (false);
-	}
-
-	int32 supportedPixelFormatIndex = ChoosePixelFormat(window->DeviceContext, &desiredPixelFormat);
-
-	if(!SetPixelFormat(window->DeviceContext, supportedPixelFormatIndex, &desiredPixelFormat))
-	{
-		return (false);
-	}
-
-	HGLRC dummyOpenGLContext = wglCreateContext(window->DeviceContext);
-	if(!wglMakeCurrent(window->DeviceContext, dummyOpenGLContext))
-	{
-		return (false);
-	}
-
-	PFNWGLCREATECONTEXTATTRIBSARBPROC wglCreateContextAttribsARB =
-		(PFNWGLCREATECONTEXTATTRIBSARBPROC)Win32GetOpenGLFunction(opengl,
-																  "wglCreateContextAttribsARB");
-
-	wglMakeCurrent(window->DeviceContext, nullptr);
-	wglDeleteContext(dummyOpenGLContext);
-
-	if(!wglCreateContextAttribsARB)
-	{
-		return (false);
-	}
-
-	// clang-format off
-	const int32 contextAttributes[] =
-	{
-		WGL_CONTEXT_MAJOR_VERSION_ARB, 4,
-		WGL_CONTEXT_MINOR_VERSION_ARB, 5,
-		WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
-#if AG_DEBUG
-		WGL_CONTEXT_FLAGS_ARB, (WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB | WGL_CONTEXT_DEBUG_BIT_ARB),
-#elif AG_RELEASE
-		WGL_CONTEXT_FLAGS_ARB, WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB,
-#endif
-		0
-	};
-	// clang-format on
-
-	opengl->Context = wglCreateContextAttribsARB(window->DeviceContext, nullptr, contextAttributes);
-	if(!wglMakeCurrent(window->DeviceContext, opengl->Context))
-	{
-		return (false);
-	}
-
-	PFNWGLSWAPINTERVALEXTPROC wglSwapIntervalEXT =
-		(PFNWGLSWAPINTERVALEXTPROC)Win32GetOpenGLFunction(opengl, "wglSwapIntervalEXT");
-	if(wglSwapIntervalEXT)
-	{
-		wglSwapIntervalEXT(1);
-	}
-
-	if(!Win32LoadOpenGLFunctions(opengl))
-	{
-		return (false);
-	}
-
-#if AG_DEBUG
-	opengl->Functions.glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
-	opengl->Functions.glDebugMessageCallback(Win32OpenGLDebugCallback, nullptr);
-#endif
-
-	return (true);
 }
 
 static uint8* Win32ReadEntireFile(const char* filePath, MemoryArena* arena, uint64 dataAlignment,
@@ -909,6 +692,345 @@ static void Win32PlaySound(Win32Audio* audio, Sound id, real32 volume)
 	}
 }
 
+static void* Win32GetOpenGLFunction(Win32OpenGL* opengl, const char* funcName)
+{
+	void* func = (void*)wglGetProcAddress(funcName);
+	if(!func || ((iaddress)func == 1) || ((iaddress)func == 2) || ((iaddress)func == 3) ||
+	   ((iaddress)func == -1))
+	{
+		if(!opengl->Module)
+		{
+			opengl->Module = LoadLibraryExA("Opengl32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+			if(!opengl->Module)
+			{
+				return (nullptr);
+			}
+		}
+
+		func = (void*)GetProcAddress(opengl->Module, funcName);
+	}
+
+	return (func);
+}
+
+#define AG_OPENGL_FUNCTIONS_CHECK(opengl)                                                          \
+	(opengl->Functions.glClearBufferfv && opengl->Functions.glClearBufferfi &&                     \
+	 opengl->Functions.glCreateVertexArrays && opengl->Functions.glDeleteVertexArrays &&           \
+	 opengl->Functions.glBindVertexArray && opengl->Functions.glCreateBuffers &&                   \
+	 opengl->Functions.glDeleteBuffers && opengl->Functions.glNamedBufferStorage &&                \
+	 opengl->Functions.glNamedBufferSubData && opengl->Functions.glVertexArrayVertexBuffer &&      \
+	 opengl->Functions.glVertexArrayAttribFormat &&                                                \
+	 opengl->Functions.glVertexArrayAttribBinding &&                                               \
+	 opengl->Functions.glEnableVertexArrayAttrib && opengl->Functions.glCreateShader &&            \
+	 opengl->Functions.glDeleteShader && opengl->Functions.glShaderSource &&                       \
+	 opengl->Functions.glCompileShader && opengl->Functions.glAttachShader &&                      \
+	 opengl->Functions.glGetShaderiv && opengl->Functions.glGetShaderInfoLog &&                    \
+	 opengl->Functions.glCreateProgram && opengl->Functions.glDeleteProgram &&                     \
+	 opengl->Functions.glLinkProgram && opengl->Functions.glUseProgram &&                          \
+	 opengl->Functions.glGetProgramiv && opengl->Functions.glGetProgramInfoLog &&                  \
+	 opengl->Functions.glCreateTextures && opengl->Functions.glTextureStorage2D &&                 \
+	 opengl->Functions.glTextureSubImage2D && opengl->Functions.glBindTextureUnit &&               \
+	 opengl->Functions.glTextureParameteri && opengl->Functions.glProgramUniformMatrix4fv &&       \
+	 opengl->Functions.glProgramUniform1f && opengl->Functions.glProgramUniform1i &&               \
+	 opengl->Functions.glDrawArrays && opengl->Functions.glViewport &&                             \
+	 opengl->Functions.glEnable && opengl->Functions.glDebugMessageCallback &&                     \
+	 opengl->Functions.glBlendFunc && opengl->Functions.glPointSize)
+
+static bool Win32LoadOpenGLFunctions(Win32OpenGL* opengl)
+{
+	opengl->Functions.glClearBufferfv =
+		(PFNGLCLEARBUFFERFVPROC)Win32GetOpenGLFunction(opengl, "glClearBufferfv");
+	opengl->Functions.glClearBufferfi =
+		(PFNGLCLEARBUFFERFIPROC)Win32GetOpenGLFunction(opengl, "glClearBufferfi");
+	opengl->Functions.glCreateVertexArrays =
+		(PFNGLCREATEVERTEXARRAYSPROC)Win32GetOpenGLFunction(opengl, "glCreateVertexArrays");
+	opengl->Functions.glDeleteVertexArrays =
+		(PFNGLDELETEVERTEXARRAYSPROC)Win32GetOpenGLFunction(opengl, "glDeleteVertexArrays");
+	opengl->Functions.glBindVertexArray =
+		(PFNGLBINDVERTEXARRAYPROC)Win32GetOpenGLFunction(opengl, "glBindVertexArray");
+	opengl->Functions.glCreateBuffers =
+		(PFNGLCREATEBUFFERSPROC)Win32GetOpenGLFunction(opengl, "glCreateBuffers");
+	opengl->Functions.glDeleteBuffers =
+		(PFNGLDELETEBUFFERSPROC)Win32GetOpenGLFunction(opengl, "glDeleteBuffers");
+	opengl->Functions.glNamedBufferStorage =
+		(PFNGLNAMEDBUFFERSTORAGEPROC)Win32GetOpenGLFunction(opengl, "glNamedBufferStorage");
+	opengl->Functions.glNamedBufferSubData =
+		(PFNGLNAMEDBUFFERSUBDATAPROC)Win32GetOpenGLFunction(opengl, "glNamedBufferSubData");
+	opengl->Functions.glVertexArrayVertexBuffer =
+		(PFNGLVERTEXARRAYVERTEXBUFFERPROC)Win32GetOpenGLFunction(opengl,
+																 "glVertexArrayVertexBuffer");
+	opengl->Functions.glVertexArrayAttribFormat =
+		(PFNGLVERTEXARRAYATTRIBFORMATPROC)Win32GetOpenGLFunction(opengl,
+																 "glVertexArrayAttribFormat");
+	opengl->Functions.glVertexArrayAttribBinding =
+		(PFNGLVERTEXARRAYATTRIBBINDINGPROC)Win32GetOpenGLFunction(opengl,
+																  "glVertexArrayAttribBinding");
+	opengl->Functions.glEnableVertexArrayAttrib =
+		(PFNGLENABLEVERTEXARRAYATTRIBPROC)Win32GetOpenGLFunction(opengl,
+																 "glEnableVertexArrayAttrib");
+	opengl->Functions.glCreateShader =
+		(PFNGLCREATESHADERPROC)Win32GetOpenGLFunction(opengl, "glCreateShader");
+	opengl->Functions.glDeleteShader =
+		(PFNGLDELETESHADERPROC)Win32GetOpenGLFunction(opengl, "glDeleteShader");
+	opengl->Functions.glShaderSource =
+		(PFNGLSHADERSOURCEPROC)Win32GetOpenGLFunction(opengl, "glShaderSource");
+	opengl->Functions.glCompileShader =
+		(PFNGLCOMPILESHADERPROC)Win32GetOpenGLFunction(opengl, "glCompileShader");
+	opengl->Functions.glAttachShader =
+		(PFNGLATTACHSHADERPROC)Win32GetOpenGLFunction(opengl, "glAttachShader");
+	opengl->Functions.glGetShaderiv =
+		(PFNGLGETSHADERIVPROC)Win32GetOpenGLFunction(opengl, "glGetShaderiv");
+	opengl->Functions.glGetShaderInfoLog =
+		(PFNGLGETSHADERINFOLOGPROC)Win32GetOpenGLFunction(opengl, "glGetShaderInfoLog");
+	opengl->Functions.glCreateProgram =
+		(PFNGLCREATEPROGRAMPROC)Win32GetOpenGLFunction(opengl, "glCreateProgram");
+	opengl->Functions.glDeleteProgram =
+		(PFNGLDELETEPROGRAMPROC)Win32GetOpenGLFunction(opengl, "glDeleteProgram");
+	opengl->Functions.glLinkProgram =
+		(PFNGLLINKPROGRAMPROC)Win32GetOpenGLFunction(opengl, "glLinkProgram");
+	opengl->Functions.glUseProgram =
+		(PFNGLUSEPROGRAMPROC)Win32GetOpenGLFunction(opengl, "glUseProgram");
+	opengl->Functions.glGetProgramiv =
+		(PFNGLGETPROGRAMIVPROC)Win32GetOpenGLFunction(opengl, "glGetProgramiv");
+	opengl->Functions.glGetProgramInfoLog =
+		(PFNGLGETPROGRAMINFOLOGPROC)Win32GetOpenGLFunction(opengl, "glGetProgramInfoLog");
+	opengl->Functions.glCreateTextures =
+		(PFNGLCREATETEXTURESPROC)Win32GetOpenGLFunction(opengl, "glCreateTextures");
+	opengl->Functions.glTextureStorage2D =
+		(PFNGLTEXTURESTORAGE2DPROC)Win32GetOpenGLFunction(opengl, "glTextureStorage2D");
+	opengl->Functions.glTextureSubImage2D =
+		(PFNGLTEXTURESUBIMAGE2DPROC)Win32GetOpenGLFunction(opengl, "glTextureSubImage2D");
+	opengl->Functions.glBindTextureUnit =
+		(PFNGLBINDTEXTUREUNITPROC)Win32GetOpenGLFunction(opengl, "glBindTextureUnit");
+	opengl->Functions.glTextureParameteri =
+		(PFNGLTEXTUREPARAMETERIPROC)Win32GetOpenGLFunction(opengl, "glTextureParameteri");
+	opengl->Functions.glProgramUniformMatrix4fv =
+		(PFNGLPROGRAMUNIFORMMATRIX4FVPROC)Win32GetOpenGLFunction(opengl,
+																 "glProgramUniformMatrix4fv");
+	opengl->Functions.glProgramUniform1f =
+		(PFNGLPROGRAMUNIFORM1FPROC)Win32GetOpenGLFunction(opengl, "glProgramUniform1f");
+	opengl->Functions.glProgramUniform1i =
+		(PFNGLPROGRAMUNIFORM1IPROC)Win32GetOpenGLFunction(opengl, "glProgramUniform1i");
+	opengl->Functions.glDrawArrays =
+		(PFNGLDRAWARRAYSPROC)Win32GetOpenGLFunction(opengl, "glDrawArrays");
+	opengl->Functions.glViewport = (PFNGLVIEWPORTPROC)Win32GetOpenGLFunction(opengl, "glViewport");
+	opengl->Functions.glEnable = (PFNGLENABLEPROC)Win32GetOpenGLFunction(opengl, "glEnable");
+	opengl->Functions.glDebugMessageCallback =
+		(PFNGLDEBUGMESSAGECALLBACKPROC)Win32GetOpenGLFunction(opengl, "glDebugMessageCallback");
+	opengl->Functions.glBlendFunc =
+		(PFNGLBLENDFUNCPROC)Win32GetOpenGLFunction(opengl, "glBlendFunc");
+	opengl->Functions.glPointSize =
+		(PFNGLPOINTSIZEPROC)Win32GetOpenGLFunction(opengl, "glPointSize");
+
+	return (AG_OPENGL_FUNCTIONS_CHECK(opengl));
+}
+
+#if AG_DEBUG
+static void APIENTRY Win32OpenGLDebugCallback(GLenum, GLenum, GLuint, GLenum severity, GLsizei,
+											  const GLchar* message, const void*)
+{
+	if(severity != GL_DEBUG_SEVERITY_NOTIFICATION)
+	{
+		OutputDebugStringA("[Afterglow] OpenGL: ");
+		OutputDebugStringA(message);
+		OutputDebugStringA("\n");
+	}
+}
+#endif
+
+static bool Win32CreateOpenGLContext(Win32Window* window, Win32OpenGL* opengl, HWND windowHandle)
+{
+	PIXELFORMATDESCRIPTOR desiredPixelFormat = {};
+	desiredPixelFormat.nSize = sizeof(PIXELFORMATDESCRIPTOR);
+	desiredPixelFormat.nVersion = 1;
+	desiredPixelFormat.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+	desiredPixelFormat.iPixelType = PFD_TYPE_RGBA;
+	desiredPixelFormat.cColorBits = 24;
+	desiredPixelFormat.cAlphaBits = 8;
+	desiredPixelFormat.cDepthBits = 24;
+	desiredPixelFormat.cStencilBits = 8;
+
+	window->DeviceContext = GetDC(windowHandle);
+	if(!window->DeviceContext)
+	{
+		return (false);
+	}
+
+	int32 supportedPixelFormatIndex = ChoosePixelFormat(window->DeviceContext, &desiredPixelFormat);
+
+	if(!SetPixelFormat(window->DeviceContext, supportedPixelFormatIndex, &desiredPixelFormat))
+	{
+		return (false);
+	}
+
+	HGLRC dummyOpenGLContext = wglCreateContext(window->DeviceContext);
+	if(!wglMakeCurrent(window->DeviceContext, dummyOpenGLContext))
+	{
+		return (false);
+	}
+
+	PFNWGLCREATECONTEXTATTRIBSARBPROC wglCreateContextAttribsARB =
+		(PFNWGLCREATECONTEXTATTRIBSARBPROC)Win32GetOpenGLFunction(opengl,
+																  "wglCreateContextAttribsARB");
+
+	wglMakeCurrent(window->DeviceContext, nullptr);
+	wglDeleteContext(dummyOpenGLContext);
+
+	if(!wglCreateContextAttribsARB)
+	{
+		return (false);
+	}
+
+	// clang-format off
+	const int32 contextAttributes[] =
+	{
+		WGL_CONTEXT_MAJOR_VERSION_ARB, 4,
+		WGL_CONTEXT_MINOR_VERSION_ARB, 5,
+		WGL_CONTEXT_PROFILE_MASK_ARB, WGL_CONTEXT_CORE_PROFILE_BIT_ARB,
+#if AG_DEBUG
+		WGL_CONTEXT_FLAGS_ARB, (WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB | WGL_CONTEXT_DEBUG_BIT_ARB),
+#elif AG_RELEASE
+		WGL_CONTEXT_FLAGS_ARB, WGL_CONTEXT_FORWARD_COMPATIBLE_BIT_ARB,
+#endif
+		0
+	};
+	// clang-format on
+
+	opengl->Context = wglCreateContextAttribsARB(window->DeviceContext, nullptr, contextAttributes);
+	if(!wglMakeCurrent(window->DeviceContext, opengl->Context))
+	{
+		return (false);
+	}
+
+	PFNWGLSWAPINTERVALEXTPROC wglSwapIntervalEXT =
+		(PFNWGLSWAPINTERVALEXTPROC)Win32GetOpenGLFunction(opengl, "wglSwapIntervalEXT");
+	if(wglSwapIntervalEXT)
+	{
+		wglSwapIntervalEXT(1);
+	}
+
+	if(!Win32LoadOpenGLFunctions(opengl))
+	{
+		return (false);
+	}
+
+#if AG_DEBUG
+	opengl->Functions.glEnable(GL_DEBUG_OUTPUT_SYNCHRONOUS);
+	opengl->Functions.glDebugMessageCallback(Win32OpenGLDebugCallback, nullptr);
+#endif
+
+	return (true);
+}
+
+static bool Win32LoadImage(Win32Image* image, const wchar_t* imagePath, MemoryArena* arena)
+{
+	*image = {};
+
+	IWICImagingFactory* factory = nullptr;
+	IWICBitmapDecoder* decoder = nullptr;
+	IWICBitmapFrameDecode* frame = nullptr;
+	IWICFormatConverter* converter = nullptr;
+
+	HRESULT hr = CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER,
+								  IID_PPV_ARGS(&factory));
+	if(SUCCEEDED(hr))
+	{
+		hr = factory->CreateDecoderFromFilename(imagePath, nullptr, GENERIC_READ,
+												WICDecodeMetadataCacheOnDemand, &decoder);
+	}
+
+	if(SUCCEEDED(hr))
+	{
+		hr = decoder->GetFrame(0, &frame);
+	}
+
+	if(SUCCEEDED(hr))
+	{
+		hr = factory->CreateFormatConverter(&converter);
+	}
+
+	if(SUCCEEDED(hr))
+	{
+		hr = converter->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone,
+								   nullptr, 0.0, WICBitmapPaletteTypeCustom);
+	}
+
+	if(SUCCEEDED(hr))
+	{
+		hr = converter->GetSize(&image->Width, &image->Height);
+	}
+
+	if(SUCCEEDED(hr))
+	{
+		uint64 size = (uint64)image->Width * image->Height * 4;
+		image->Pixels = (uint8*)PushMemory(arena, size, alignof(uint32));
+		if(image->Pixels)
+		{
+			hr = converter->CopyPixels(nullptr, image->Width * 4, (UINT)size, image->Pixels);
+		}
+		else
+		{
+			hr = E_OUTOFMEMORY;
+		}
+	}
+
+	if(converter)
+	{
+		converter->Release();
+	}
+
+	if(frame)
+	{
+		frame->Release();
+	}
+
+	if(decoder)
+	{
+		decoder->Release();
+	}
+
+	if(factory)
+	{
+		factory->Release();
+	}
+
+	return (SUCCEEDED(hr));
+}
+
+static GLuint Win32OpenGLCreateTexture(Win32OpenGL* opengl, const void* pixels, uint32 width,
+									   uint32 height)
+{
+	GLuint texture = 0;
+	opengl->Functions.glCreateTextures(GL_TEXTURE_2D, 1, &texture);
+	opengl->Functions.glTextureStorage2D(texture, 1, GL_RGBA8, width, height);
+	opengl->Functions.glTextureSubImage2D(texture, 0, 0, 0, width, height, GL_RGBA,
+										  GL_UNSIGNED_BYTE, pixels);
+	opengl->Functions.glTextureParameteri(texture, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	opengl->Functions.glTextureParameteri(texture, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	opengl->Functions.glTextureParameteri(texture, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+	opengl->Functions.glTextureParameteri(texture, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+	return (texture);
+}
+
+static GLuint Win32CreateTexture(Win32OpenGL* opengl, const wchar_t* path,
+								 PlatformMemory* platformMemory)
+{
+	GLuint texture = 0;
+
+	MemorySnapshot imageMemory = SnapshotMemory(platformMemory);
+
+	Win32Image image;
+	if(Win32LoadImage(&image, path, platformMemory))
+	{
+		texture = Win32OpenGLCreateTexture(opengl, image.Pixels, image.Width, image.Height);
+	}
+
+	EndSnapshotMemory(&imageMemory);
+
+	return (texture);
+}
+
 static GLuint Win32OpenGLCompileShader(Win32OpenGL* opengl, GLenum type, const char* source)
 {
 	GLuint shader = opengl->Functions.glCreateShader(type);
@@ -961,10 +1083,18 @@ static bool Win32CreateRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* open
 	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 0, 0);
 	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 0);
 
-	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 1, 4, GL_FLOAT, GL_FALSE,
-												offsetof(Renderer2DVertex, Color));
+	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 1, 2, GL_FLOAT, GL_FALSE,
+												offsetof(Renderer2DVertex, TextureCoordinates));
 	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 1, 0);
 	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 1);
+
+	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 2, 4, GL_FLOAT, GL_FALSE,
+												offsetof(Renderer2DVertex, Color));
+	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 2, 0);
+	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 2);
+
+	uint32 whitePixel = 0xFFFFFFFF;
+	renderer2d->WhiteTexture = Win32OpenGLCreateTexture(opengl, &whitePixel, 1, 1);
 
 	MemorySnapshot shadersMemory = SnapshotMemory(platformMemory);
 
@@ -1065,7 +1195,7 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 						break;
 					}
 
-					Renderer2DVertex vertex;
+					Renderer2DVertex vertex = {};
 					vertex.Position = command.Data.Point.Position;
 					vertex.Color = command.Data.Point.Color;
 
@@ -1081,7 +1211,7 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 						break;
 					}
 
-					Renderer2DVertex vertices[2];
+					Renderer2DVertex vertices[2] = {};
 					vertices[0].Position = command.Data.Line.Positions[0];
 					vertices[0].Color = command.Data.Line.Color;
 					vertices[1].Position = command.Data.Line.Positions[1];
@@ -1112,6 +1242,11 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 						{ { { left, top } } }, { { { right, top } } }, { { { left, bottom } } },
 						{ { { right, top } } }, { { { right, bottom } } }, { { { left, bottom } } }
 					};
+
+					Vector2 textureCoordinates[6] = {
+						{ { { 0.0f, 0.0f } } }, { { { 1.0f, 0.0f } } }, { { { 0.0f, 1.0f } } },
+						{ { { 1.0f, 0.0f } } }, { { { 1.0f, 1.0f } } }, { { { 0.0f, 1.0f } } }
+					};
 					// clang-format on
 
 					for(uint8 j = 0; j < 6; ++j)
@@ -1119,6 +1254,7 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 						Renderer2DVertex* vertex =
 							&renderer2d->QuadVertices[renderer2d->QuadVertexCount++];
 						vertex->Position = positions[j];
+						vertex->TextureCoordinates = textureCoordinates[j];
 						vertex->Color = command.Data.Quad.Color;
 					}
 
@@ -1158,10 +1294,14 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 
 		if(renderer2d->QuadVertexCount > 0)
 		{
+			opengl->Functions.glBindTextureUnit(
+				0, renderer2d->TestTexture ? renderer2d->TestTexture : renderer2d->WhiteTexture);
 			opengl->Functions.glDrawArrays(
 				GL_TRIANGLES, renderer2d->PointVertexCount + renderer2d->LineVertexCount,
 				renderer2d->QuadVertexCount);
 		}
+
+		opengl->Functions.glBindTextureUnit(0, renderer2d->WhiteTexture);
 
 		if(renderer2d->LineVertexCount > 0)
 		{
@@ -1506,6 +1646,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 {
 	Win32SetWorkingDirectory();
 
+	CoInitializeEx(nullptr, COINIT_MULTITHREADED);
+
 	LPVOID memoryBaseAddress =
 		VirtualAlloc(0, AG_GIGABYTES(1), MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 	if(!memoryBaseAddress)
@@ -1551,6 +1693,9 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Win32ToggleFullscreen(&Platform->Window);
 	ShowWindow(Platform->Window.Handle, SW_SHOW);
 	Platform->Window.IsRunning = true;
+
+	Platform->Renderer2D.TestTexture =
+		Win32CreateTexture(&Platform->OpenGL, L"Data/Images/image.png", &platformMemory);
 
 	Input gameInput = {};
 

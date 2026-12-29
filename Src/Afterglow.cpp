@@ -92,7 +92,7 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 			player->Position.Y = 200.0f;
 			player->Size.X = 100.0f;
 			player->Size.Y = 100.0f;
-			player->Color = { { { 0.75f, 0.87f, 1.0f, 1.0f } } };
+			player->Color = { { { 1.0f, 1.0f, 1.0f, 1.0f } } };
 			gameState->WasHittingBoundary = false;
 			gameState->RumbleTime = 0.0f;
 			gameState->IsCameraMode = false;
@@ -201,7 +201,7 @@ extern "C" void GameRender(GameMemory* memory, DrawCommandList* drawCommandList)
 	DrawQuad(drawCommandList, gameState->PlayerOne.Position, gameState->PlayerOne.Size,
 			 gameState->PlayerOne.Color);
 	DrawQuad(drawCommandList, { { { 200.0f, 200.0f } } }, { { { 50.0f, 50.0f } } },
-			 { { { 1.0f, 0.0f, 0.0f, 0.5f } } });
+			 { { { 1.0f, 1.0f, 1.0f, 1.0f } } });
 
 	DrawPoint(drawCommandList, { { { 400.0f, 400.0f } } }, { { { 1.0f, 0.0f, 0.0f, 1.0f } } });
 	DrawPoint(drawCommandList, { { { 700.0f, 700.0f } } }, { { { 1.0f, 0.0f, 0.0f, 1.0f } } });

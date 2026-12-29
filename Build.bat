@@ -21,7 +21,7 @@ if !errorlevel! neq 0 goto error
 set COMMON_COMPILE_FLAGS=/nologo /std:c++14 /permissive- /W4 /WX /wd4505 /wd4201 /GR- /EHa-
 set COMMON_INCLUDES=/I"%~dp0Src"
 set COMMON_LINKER_FLAGS=/nologo /INCREMENTAL:NO
-set COMMON_LIBS=Kernel32.lib User32.lib Ole32.lib Gdi32.lib Opengl32.lib
+set COMMON_LIBS=Kernel32.lib User32.lib Ole32.lib Windowscodecs.lib Gdi32.lib Opengl32.lib
 set COMMON_MACROS=/DAG_WINDOWS=1
 
 if "%BUILD%"=="Debug" (
