@@ -230,6 +230,8 @@ struct DrawCommand
 			Vector2 Size;
 			Vector4 Color;
 			Texture TextureID;
+			Vector2 TextureStart;
+			Vector2 TextureEnd;
 		} Quad;
 
 	} Data;
@@ -273,23 +275,33 @@ inline void DrawLine(DrawCommandList* drawCommandList, Vector2 start, Vector2 en
 	PushDrawCommandList(drawCommandList, drawCommand);
 }
 
-inline void DrawTexturedQuad(DrawCommandList* drawCommandList, Vector2 position, Vector2 size,
-							 Texture texture, Vector4 color)
+inline void DrawTexturedQuadPart(DrawCommandList* drawCommandList, Vector2 position, Vector2 size,
+								 Vector4 color, Texture textureID, Vector2 textureStart,
+								 Vector2 textureEnd)
 {
 	DrawCommand drawCommand;
 	drawCommand.Primitive = DRAW_COMMAND_PRIMITIVE_QUAD;
 	drawCommand.Data.Quad.Position = position;
 	drawCommand.Data.Quad.Size = size;
 	drawCommand.Data.Quad.Color = color;
-	drawCommand.Data.Quad.TextureID = texture;
+	drawCommand.Data.Quad.TextureID = textureID;
+	drawCommand.Data.Quad.TextureStart = textureStart;
+	drawCommand.Data.Quad.TextureEnd = textureEnd;
 
 	PushDrawCommandList(drawCommandList, drawCommand);
+}
+
+inline void DrawTexturedQuad(DrawCommandList* drawCommandList, Vector2 position, Vector2 size,
+							 Vector4 color, Texture textureID)
+{
+	DrawTexturedQuadPart(drawCommandList, position, size, color, textureID, { { { 0.0f, 0.0f } } },
+						 { { { 1.0f, 1.0f } } });
 }
 
 inline void DrawQuad(DrawCommandList* drawCommandList, Vector2 position, Vector2 size,
 					 Vector4 color)
 {
-	DrawTexturedQuad(drawCommandList, position, size, TEXTURE_WHITE, color);
+	DrawTexturedQuad(drawCommandList, position, size, color, TEXTURE_WHITE);
 }
 
 #endif

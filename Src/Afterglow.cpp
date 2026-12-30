@@ -199,9 +199,10 @@ extern "C" void GameRender(GameMemory* memory, DrawCommandList* drawCommandList)
 	GameState* gameState = (GameState*)memory->BaseAddress;
 
 	DrawTexturedQuad(drawCommandList, gameState->PlayerOne.Position, gameState->PlayerOne.Size,
-					 TEXTURE_SMILEY, gameState->PlayerOne.Color);
-	DrawTexturedQuad(drawCommandList, { { { 900.0f, 500.0f } } }, { { { 200.0f, 200.0f } } },
-					 TEXTURE_SMILEY, gameState->PlayerOne.Color);
+					 gameState->PlayerOne.Color, TEXTURE_SMILEY);
+	DrawTexturedQuadPart(drawCommandList, { { { 900.0f, 500.0f } } }, { { { 200.0f, 200.0f } } },
+						 { { { 1.0f, 1.0f, 1.0f, 1.0f } } }, TEXTURE_SMILEY, { { { 0.0f, 1.0f } } },
+						 { { { 1.0f, 0.0f } } });
 	DrawQuad(drawCommandList, { { { 200.0f, 200.0f } } }, { { { 50.0f, 50.0f } } },
 			 { { { 1.0f, 1.0f, 1.0f, 1.0f } } });
 

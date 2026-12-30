@@ -149,8 +149,8 @@ struct Win32Image
 struct Renderer2DVertex
 {
 	Vector2 Position;
-	Vector2 TextureCoordinates;
 	Vector4 Color;
+	Vector2 TextureCoordinates;
 };
 
 #define AG_RENDERER2D_MAX_POINTS 1024
@@ -1104,13 +1104,13 @@ static bool Win32CreateRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* open
 	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 0, 0);
 	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 0);
 
-	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 1, 2, GL_FLOAT, GL_FALSE,
-												offsetof(Renderer2DVertex, TextureCoordinates));
+	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 1, 4, GL_FLOAT, GL_FALSE,
+												offsetof(Renderer2DVertex, Color));
 	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 1, 0);
 	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 1);
 
-	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 2, 4, GL_FLOAT, GL_FALSE,
-												offsetof(Renderer2DVertex, Color));
+	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 2, 2, GL_FLOAT, GL_FALSE,
+												offsetof(Renderer2DVertex, TextureCoordinates));
 	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 2, 0);
 	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 2);
 
@@ -1270,10 +1270,15 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 						{ { { left, top } } }, { { { right, top } } }, { { { left, bottom } } },
 						{ { { right, top } } }, { { { right, bottom } } }, { { { left, bottom } } }
 					};
+					// clang-format on
 
+					Vector2 uvStart = command.Data.Quad.TextureStart;
+					Vector2 uvEnd = command.Data.Quad.TextureEnd;
+
+					// clang-format off
 					Vector2 textureCoordinates[6] = {
-						{ { { 0.0f, 0.0f } } }, { { { 1.0f, 0.0f } } }, { { { 0.0f, 1.0f } } },
-						{ { { 1.0f, 0.0f } } }, { { { 1.0f, 1.0f } } }, { { { 0.0f, 1.0f } } }
+						{ { { uvStart.X, uvStart.Y } } }, { { { uvEnd.X, uvStart.Y } } }, { { { uvStart.X, uvEnd.Y } } },
+						{ { { uvEnd.X, uvStart.Y } } }, { { { uvEnd.X, uvEnd.Y } } }, { { { uvStart.X, uvEnd.Y } } }
 					};
 					// clang-format on
 
@@ -1282,8 +1287,8 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 						Renderer2DVertex* vertex =
 							&renderer2d->QuadVertices[renderer2d->QuadVertexCount++];
 						vertex->Position = positions[j];
-						vertex->TextureCoordinates = textureCoordinates[j];
 						vertex->Color = command.Data.Quad.Color;
+						vertex->TextureCoordinates = textureCoordinates[j];
 					}
 
 					break;
