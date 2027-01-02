@@ -151,12 +151,12 @@ struct Renderer2DVertex
 	Vector2 Position;
 	Vector4 Color;
 	Vector2 TextureCoordinates;
+	real32 TextureSlot;
 };
 
 struct Renderer2DBatch
 {
 	DrawCommandPrimitive Primitive;
-	Texture TextureID;
 	uint32 FirstVertex;
 	uint32 VertexCount;
 };
@@ -1223,6 +1223,11 @@ static bool Win32CreateRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* open
 	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 2, 0);
 	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 2);
 
+	opengl->Functions.glVertexArrayAttribFormat(renderer2d->VertexArray, 3, 1, GL_FLOAT, GL_FALSE,
+												offsetof(Renderer2DVertex, TextureSlot));
+	opengl->Functions.glVertexArrayAttribBinding(renderer2d->VertexArray, 3, 0);
+	opengl->Functions.glEnableVertexArrayAttrib(renderer2d->VertexArray, 3);
+
 	uint32 whitePixel = 0xFFFFFFFF;
 	renderer2d->Textures[TEXTURE_WHITE] = Win32OpenGLCreateTexture(opengl, &whitePixel, 1, 1);
 
@@ -1317,11 +1322,10 @@ static Renderer2DVertex* Win32PushRenderer2DVertices(Win32Renderer2D* renderer2d
 		batch = &renderer2d->Batches[renderer2d->BatchCount - 1];
 	}
 
-	if(!batch || batch->Primitive != primitive || batch->TextureID != textureID)
+	if(!batch || batch->Primitive != primitive)
 	{
 		batch = &renderer2d->Batches[renderer2d->BatchCount++];
 		batch->Primitive = primitive;
-		batch->TextureID = textureID;
 		batch->FirstVertex = renderer2d->VertexCount;
 		batch->VertexCount = 0;
 	}
@@ -1330,6 +1334,12 @@ static Renderer2DVertex* Win32PushRenderer2DVertices(Win32Renderer2D* renderer2d
 
 	Renderer2DVertex* vertices = &renderer2d->Vertices[renderer2d->VertexCount];
 	renderer2d->VertexCount += vertexCount;
+
+	for(uint8 i = 0; i < vertexCount; ++i)
+	{
+		vertices[i] = {};
+		vertices[i].TextureSlot = (real32)textureID;
+	}
 
 	return (vertices);
 }
@@ -1348,7 +1358,6 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 					Renderer2DVertex* vertices = Win32PushRenderer2DVertices(
 						renderer2d, command.Primitive, TEXTURE_WHITE, 1);
 
-					*vertices = {};
 					vertices->Position = command.Data.Point.Position;
 					vertices->Color = command.Data.Point.Color;
 
@@ -1362,7 +1371,6 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 
 					for(uint8 j = 0; j < 2; ++j)
 					{
-						vertices[j] = {};
 						vertices[j].Position = command.Data.Line.Positions[j];
 						vertices[j].Color = command.Data.Line.Color;
 					}
@@ -1425,6 +1433,11 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 		opengl->Functions.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		opengl->Functions.glPointSize(6.0f);
 
+		for(uint8 i = 0; i < TEXTURE_COUNT; ++i)
+		{
+			opengl->Functions.glBindTextureUnit(i, renderer2d->Textures[i]);
+		}
+
 		for(uint32 i = 0; i < renderer2d->BatchCount; ++i)
 		{
 			Renderer2DBatch* batch = &renderer2d->Batches[i];
@@ -1439,7 +1452,6 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 				mode = GL_LINES;
 			}
 
-			opengl->Functions.glBindTextureUnit(0, renderer2d->Textures[batch->TextureID]);
 			opengl->Functions.glDrawArrays(mode, batch->FirstVertex, batch->VertexCount);
 		}
 	}
