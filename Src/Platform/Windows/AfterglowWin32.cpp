@@ -153,29 +153,30 @@ struct Renderer2DVertex
 	Vector2 TextureCoordinates;
 };
 
-#define AG_RENDERER2D_MAX_POINTS 1024
-#define AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES (AG_RENDERER2D_MAX_POINTS * 1)
-#define AG_RENDERER2D_MAX_LINES 1024
-#define AG_RENDERER2D_LINES_BUFFER_MAX_VERTICES (AG_RENDERER2D_MAX_LINES * 2)
-#define AG_RENDERER2D_MAX_QUADS 4096
-#define AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES (AG_RENDERER2D_MAX_QUADS * 6)
+struct Renderer2DBatch
+{
+	DrawCommandPrimitive Primitive;
+	Texture TextureID;
+	uint32 FirstVertex;
+	uint32 VertexCount;
+};
+
+#define AG_RENDERER2D_MAX_VERTICES (AG_MAX_DRAW_COMMANDS * 6)
+#define AG_RENDERER2D_MAX_BATCHES AG_MAX_DRAW_COMMANDS
 struct Win32Renderer2D
 {
 	GLuint VertexArray;
 	GLuint Buffer;
 	GLuint ShaderProgram;
 	GLuint Textures[TEXTURE_COUNT];
+
 	Matrix4 ViewProjectionMatrix;
 
-	Renderer2DVertex PointVertices[AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES];
-	uint16 PointVertexCount;
+	Renderer2DVertex Vertices[AG_RENDERER2D_MAX_VERTICES];
+	uint32 VertexCount;
 
-	Renderer2DVertex LineVertices[AG_RENDERER2D_LINES_BUFFER_MAX_VERTICES];
-	uint16 LineVertexCount;
-
-	Renderer2DVertex QuadVertices[AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES];
-	uint16 QuadVertexCount;
-	Texture QuadTextures[AG_RENDERER2D_MAX_QUADS];
+	Renderer2DBatch Batches[AG_RENDERER2D_MAX_BATCHES];
+	uint32 BatchCount;
 
 	DrawCommandList DrawCommandList;
 };
@@ -1194,12 +1195,9 @@ static bool Win32CreateRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* open
 		return (false);
 	}
 
-	opengl->Functions.glNamedBufferStorage(
-		renderer2d->Buffer,
-		((AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES + AG_RENDERER2D_LINES_BUFFER_MAX_VERTICES +
-		  AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES) *
-		 sizeof(Renderer2DVertex)),
-		nullptr, GL_DYNAMIC_STORAGE_BIT);
+	opengl->Functions.glNamedBufferStorage(renderer2d->Buffer,
+										   (AG_RENDERER2D_MAX_VERTICES * sizeof(Renderer2DVertex)),
+										   nullptr, GL_DYNAMIC_STORAGE_BIT);
 
 	opengl->Functions.glCreateVertexArrays(1, &renderer2d->VertexArray);
 	if(renderer2d->VertexArray == 0)
@@ -1237,7 +1235,6 @@ static bool Win32CreateRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* open
 
 	if(!vertexShaderSource || !fragmentShaderSource)
 	{
-		OutputDebugStringA("[Afterglow] Failed to read the shader files.\n");
 		EndSnapshotMemory(&shadersMemory);
 		return (false);
 	}
@@ -1305,10 +1302,36 @@ static void Win32EndFrame(Win32Window* window)
 
 static void Win32BeginRenderer2D(Win32Renderer2D* renderer2d)
 {
-	renderer2d->PointVertexCount = 0;
-	renderer2d->LineVertexCount = 0;
-	renderer2d->QuadVertexCount = 0;
+	renderer2d->VertexCount = 0;
+	renderer2d->BatchCount = 0;
 	renderer2d->DrawCommandList.Count = 0;
+}
+
+static Renderer2DVertex* Win32PushRenderer2DVertices(Win32Renderer2D* renderer2d,
+													 DrawCommandPrimitive primitive,
+													 Texture textureID, uint32 vertexCount)
+{
+	Renderer2DBatch* batch = nullptr;
+	if(renderer2d->BatchCount > 0)
+	{
+		batch = &renderer2d->Batches[renderer2d->BatchCount - 1];
+	}
+
+	if(!batch || batch->Primitive != primitive || batch->TextureID != textureID)
+	{
+		batch = &renderer2d->Batches[renderer2d->BatchCount++];
+		batch->Primitive = primitive;
+		batch->TextureID = textureID;
+		batch->FirstVertex = renderer2d->VertexCount;
+		batch->VertexCount = 0;
+	}
+
+	batch->VertexCount += vertexCount;
+
+	Renderer2DVertex* vertices = &renderer2d->Vertices[renderer2d->VertexCount];
+	renderer2d->VertexCount += vertexCount;
+
+	return (vertices);
 }
 
 static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
@@ -1322,36 +1345,26 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 			{
 				case DRAW_COMMAND_PRIMITIVE_POINT:
 				{
-					if(renderer2d->PointVertexCount + 1 > AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES)
-					{
-						break;
-					}
+					Renderer2DVertex* vertices = Win32PushRenderer2DVertices(
+						renderer2d, command.Primitive, TEXTURE_WHITE, 1);
 
-					Renderer2DVertex vertex = {};
-					vertex.Position = command.Data.Point.Position;
-					vertex.Color = command.Data.Point.Color;
-
-					renderer2d->PointVertices[renderer2d->PointVertexCount++] = vertex;
+					*vertices = {};
+					vertices->Position = command.Data.Point.Position;
+					vertices->Color = command.Data.Point.Color;
 
 					break;
 				}
 
 				case DRAW_COMMAND_PRIMITIVE_LINE:
 				{
-					if(renderer2d->LineVertexCount + 2 > AG_RENDERER2D_LINES_BUFFER_MAX_VERTICES)
-					{
-						break;
-					}
-
-					Renderer2DVertex vertices[2] = {};
-					vertices[0].Position = command.Data.Line.Positions[0];
-					vertices[0].Color = command.Data.Line.Color;
-					vertices[1].Position = command.Data.Line.Positions[1];
-					vertices[1].Color = command.Data.Line.Color;
+					Renderer2DVertex* vertices = Win32PushRenderer2DVertices(
+						renderer2d, command.Primitive, TEXTURE_WHITE, 2);
 
 					for(uint8 j = 0; j < 2; ++j)
 					{
-						renderer2d->LineVertices[renderer2d->LineVertexCount++] = vertices[j];
+						vertices[j] = {};
+						vertices[j].Position = command.Data.Line.Positions[j];
+						vertices[j].Color = command.Data.Line.Color;
 					}
 
 					break;
@@ -1359,17 +1372,14 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 
 				case DRAW_COMMAND_PRIMITIVE_QUAD:
 				{
-					if(renderer2d->QuadVertexCount + 6 > AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES)
-					{
-						break;
-					}
-
 					Texture texture = command.Data.Quad.TextureID;
 					if(texture >= TEXTURE_COUNT)
 					{
 						texture = TEXTURE_WHITE;
 					}
-					renderer2d->QuadTextures[renderer2d->QuadVertexCount / 6] = texture;
+
+					Renderer2DVertex* vertices =
+						Win32PushRenderer2DVertices(renderer2d, command.Primitive, texture, 6);
 
 					real32 left = command.Data.Quad.Position.X;
 					real32 top = command.Data.Quad.Position.Y;
@@ -1395,11 +1405,9 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 
 					for(uint8 j = 0; j < 6; ++j)
 					{
-						Renderer2DVertex* vertex =
-							&renderer2d->QuadVertices[renderer2d->QuadVertexCount++];
-						vertex->Position = positions[j];
-						vertex->Color = command.Data.Quad.Color;
-						vertex->TextureCoordinates = textureCoordinates[j];
+						vertices[j].Position = positions[j];
+						vertices[j].Color = command.Data.Quad.Color;
+						vertices[j].TextureCoordinates = textureCoordinates[j];
 					}
 
 					break;
@@ -1407,28 +1415,9 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 			}
 		}
 
-		if(renderer2d->PointVertexCount > 0)
-		{
-			opengl->Functions.glNamedBufferSubData(
-				renderer2d->Buffer, 0, renderer2d->PointVertexCount * sizeof(Renderer2DVertex),
-				renderer2d->PointVertices);
-		}
-
-		if(renderer2d->LineVertexCount > 0)
-		{
-			opengl->Functions.glNamedBufferSubData(
-				renderer2d->Buffer, renderer2d->PointVertexCount * sizeof(Renderer2DVertex),
-				renderer2d->LineVertexCount * sizeof(Renderer2DVertex), renderer2d->LineVertices);
-		}
-
-		if(renderer2d->QuadVertexCount > 0)
-		{
-			opengl->Functions.glNamedBufferSubData(
-				renderer2d->Buffer,
-				(renderer2d->PointVertexCount + renderer2d->LineVertexCount) *
-					sizeof(Renderer2DVertex),
-				renderer2d->QuadVertexCount * sizeof(Renderer2DVertex), renderer2d->QuadVertices);
-		}
+		opengl->Functions.glNamedBufferSubData(renderer2d->Buffer, 0,
+											   renderer2d->VertexCount * sizeof(Renderer2DVertex),
+											   renderer2d->Vertices);
 
 		opengl->Functions.glBindVertexArray(renderer2d->VertexArray);
 		opengl->Functions.glUseProgram(renderer2d->ShaderProgram);
@@ -1436,40 +1425,22 @@ static void Win32EndRenderer2D(Win32Renderer2D* renderer2d, Win32OpenGL* opengl)
 		opengl->Functions.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		opengl->Functions.glPointSize(6.0f);
 
-		if(renderer2d->QuadVertexCount > 0)
+		for(uint32 i = 0; i < renderer2d->BatchCount; ++i)
 		{
-			uint32 firstQuadVertex = renderer2d->PointVertexCount + renderer2d->LineVertexCount;
-			uint32 quadCount = renderer2d->QuadVertexCount / 6;
-			uint32 start = 0;
-			while(start < quadCount)
+			Renderer2DBatch* batch = &renderer2d->Batches[i];
+
+			GLenum mode = GL_TRIANGLES;
+			if(batch->Primitive == DRAW_COMMAND_PRIMITIVE_POINT)
 			{
-				Texture texture = renderer2d->QuadTextures[start];
-
-				uint32 end = start + 1;
-				while(end < quadCount && renderer2d->QuadTextures[end] == texture)
-				{
-					++end;
-				}
-
-				opengl->Functions.glBindTextureUnit(0, renderer2d->Textures[texture]);
-				opengl->Functions.glDrawArrays(GL_TRIANGLES, firstQuadVertex + start * 6,
-											   (end - start) * 6);
-
-				start = end;
+				mode = GL_POINTS;
 			}
-		}
+			else if(batch->Primitive == DRAW_COMMAND_PRIMITIVE_LINE)
+			{
+				mode = GL_LINES;
+			}
 
-		opengl->Functions.glBindTextureUnit(0, renderer2d->Textures[TEXTURE_WHITE]);
-
-		if(renderer2d->LineVertexCount > 0)
-		{
-			opengl->Functions.glDrawArrays(GL_LINES, renderer2d->PointVertexCount,
-										   renderer2d->LineVertexCount);
-		}
-
-		if(renderer2d->PointVertexCount > 0)
-		{
-			opengl->Functions.glDrawArrays(GL_POINTS, 0, renderer2d->PointVertexCount);
+			opengl->Functions.glBindTextureUnit(0, renderer2d->Textures[batch->TextureID]);
+			opengl->Functions.glDrawArrays(mode, batch->FirstVertex, batch->VertexCount);
 		}
 	}
 }
