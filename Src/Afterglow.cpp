@@ -197,14 +197,18 @@ extern "C" void GameUpdate(GameMemory* memory, Input* input, Output* output)
 extern "C" void GameRender(GameMemory* memory, DrawCommandList* drawCommandList)
 {
 	GameState* gameState = (GameState*)memory->BaseAddress;
+	Player* player = &gameState->PlayerOne;
 
+	Vector2 nameSize = MeasureText(drawCommandList, "Player One");
+	Vector2 namePosition = { { { player->Position.X + (player->Size.X - nameSize.X) / 2.0f,
+								 player->Position.Y - nameSize.Y } } };
+	DrawText(drawCommandList, "Player One", namePosition, { { { 1.0f, 1.0f, 1.0f, 1.0f } } });
 	DrawTexturedQuad(drawCommandList, gameState->PlayerOne.Position, gameState->PlayerOne.Size,
 					 gameState->PlayerOne.Color, TEXTURE_SMILEY);
+
 	DrawTexturedQuadPart(drawCommandList, { { { 900.0f, 500.0f } } }, { { { 200.0f, 200.0f } } },
 						 { { { 1.0f, 1.0f, 1.0f, 1.0f } } }, TEXTURE_SMILEY, { { { 0.0f, 1.0f } } },
 						 { { { 1.0f, 0.0f } } });
-	DrawQuad(drawCommandList, { { { 200.0f, 200.0f } } }, { { { 50.0f, 50.0f } } },
-			 { { { 1.0f, 1.0f, 1.0f, 1.0f } } });
 
 	DrawPoint(drawCommandList, { { { 400.0f, 400.0f } } }, { { { 1.0f, 0.0f, 0.0f, 1.0f } } });
 	DrawPoint(drawCommandList, { { { 700.0f, 700.0f } } }, { { { 1.0f, 0.0f, 0.0f, 1.0f } } });

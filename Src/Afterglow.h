@@ -194,9 +194,23 @@ inline void PushSound(Output* output, Sound id, real32 volume)
 enum Texture : uint8
 {
 	TEXTURE_WHITE,
+	TEXTURE_FONT,
 	TEXTURE_SMILEY,
 
 	TEXTURE_COUNT
+};
+
+#define AG_FONT_FIRST_LETTER 32
+#define AG_FONT_LETTER_COUNT 95
+#define AG_FONT_COLUMNS 16
+#define AG_FONT_ROWS 6
+#define AG_FONT_BOX_GAP 2
+struct Font
+{
+	int32 BoxWidth;
+	int32 BoxHeight;
+	int32 Margin;
+	int32 Advances[AG_FONT_LETTER_COUNT];
 };
 
 enum DrawCommandPrimitive
@@ -237,11 +251,13 @@ struct DrawCommand
 	} Data;
 };
 
-#define AG_MAX_DRAW_COMMANDS 3072
+#define AG_MAX_DRAW_COMMANDS 6144
 struct DrawCommandList
 {
 	DrawCommand Commands[AG_MAX_DRAW_COMMANDS];
 	uint16 Count;
+
+	Font Font;
 };
 
 inline void PushDrawCommandList(DrawCommandList* drawCommandList, const DrawCommand& drawCommand)
@@ -302,6 +318,56 @@ inline void DrawQuad(DrawCommandList* drawCommandList, Vector2 position, Vector2
 					 Vector4 color)
 {
 	DrawTexturedQuad(drawCommandList, position, size, color, TEXTURE_WHITE);
+}
+
+inline Vector2 MeasureText(DrawCommandList* drawCommandList, const char* text)
+{
+	Font* font = &drawCommandList->Font;
+	Vector2 size = { { { 0.0f, (real32)font->BoxHeight } } };
+
+	for(const char* letter = text; *letter; ++letter)
+	{
+		uint32 index = (uint8)*letter - AG_FONT_FIRST_LETTER;
+		if(index >= AG_FONT_LETTER_COUNT)
+		{
+			continue;
+		}
+
+		size.X += (real32)font->Advances[index];
+	}
+
+	return (size);
+}
+
+inline void DrawText(DrawCommandList* drawCommandList, const char* text, Vector2 position,
+					 Vector4 color)
+{
+	Font* font = &drawCommandList->Font;
+	Vector2 size = { { { (real32)font->BoxWidth, (real32)font->BoxHeight } } };
+	position.X = (real32)((int32)(position.X + 0.5f) - font->Margin);
+	position.Y = (real32)(int32)(position.Y + 0.5f);
+
+	for(const char* letter = text; *letter; ++letter)
+	{
+		uint32 index = (uint8)*letter - AG_FONT_FIRST_LETTER;
+		if(index >= AG_FONT_LETTER_COUNT)
+		{
+			continue;
+		}
+
+		uint32 column = index % AG_FONT_COLUMNS;
+		uint32 row = index / AG_FONT_COLUMNS;
+
+		Vector2 textureStart = { { { (real32)column / AG_FONT_COLUMNS,
+									 (real32)row / AG_FONT_ROWS } } };
+		Vector2 textureEnd = { { { (real32)(column + 1) / AG_FONT_COLUMNS,
+								   (real32)(row + 1) / AG_FONT_ROWS } } };
+
+		DrawTexturedQuadPart(drawCommandList, position, size, color, TEXTURE_FONT, textureStart,
+							 textureEnd);
+
+		position.X += (real32)font->Advances[index];
+	}
 }
 
 #endif

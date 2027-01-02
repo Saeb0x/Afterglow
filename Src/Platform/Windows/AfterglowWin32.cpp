@@ -157,7 +157,7 @@ struct Renderer2DVertex
 #define AG_RENDERER2D_POINTS_BUFFER_MAX_VERTICES (AG_RENDERER2D_MAX_POINTS * 1)
 #define AG_RENDERER2D_MAX_LINES 1024
 #define AG_RENDERER2D_LINES_BUFFER_MAX_VERTICES (AG_RENDERER2D_MAX_LINES * 2)
-#define AG_RENDERER2D_MAX_QUADS 1024
+#define AG_RENDERER2D_MAX_QUADS 4096
 #define AG_RENDERER2D_QUADS_BUFFER_MAX_VERTICES (AG_RENDERER2D_MAX_QUADS * 6)
 struct Win32Renderer2D
 {
@@ -1039,6 +1039,12 @@ static void Win32LoadTextures(Win32Renderer2D* renderer2d, Win32OpenGL* opengl,
 
 	for(uint32 textureIndex = TEXTURE_WHITE + 1; textureIndex < TEXTURE_COUNT; ++textureIndex)
 	{
+		if(!paths[textureIndex])
+		{
+			renderer2d->Textures[textureIndex] = renderer2d->Textures[TEXTURE_WHITE];
+			continue;
+		}
+
 		GLuint texture = Win32CreateTexture(opengl, paths[textureIndex], platformMemory);
 		if(!texture)
 		{
@@ -1050,6 +1056,111 @@ static void Win32LoadTextures(Win32Renderer2D* renderer2d, Win32OpenGL* opengl,
 
 		renderer2d->Textures[textureIndex] = texture;
 	}
+}
+
+static void Win32LoadFont(Win32Renderer2D* renderer2d, Win32OpenGL* opengl, const char* fontPath,
+						  const char* fontTypefaceName, uint8 characterEmHeight)
+{
+	if(!AddFontResourceExA(fontPath, FR_PRIVATE, nullptr))
+	{
+		return;
+	}
+
+	HFONT logicalFont = CreateFontA(-characterEmHeight, 0, 0, 0, 0, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+									ANTIALIASED_QUALITY, 0, fontTypefaceName);
+	HDC deviceContext = CreateCompatibleDC(nullptr);
+	HGDIOBJ oldLogicalFont = SelectObject(deviceContext, logicalFont);
+
+	char currentFontTypefaceName[64] = {};
+	GetTextFaceA(deviceContext, sizeof(currentFontTypefaceName), currentFontTypefaceName);
+	if(lstrcmpiA(currentFontTypefaceName, fontTypefaceName) != 0)
+	{
+		SelectObject(deviceContext, oldLogicalFont);
+		DeleteDC(deviceContext);
+		DeleteObject(logicalFont);
+		return;
+	}
+
+	TEXTMETRICA metrics = {};
+	GetTextMetricsA(deviceContext, &metrics);
+
+	ABC widths[AG_FONT_LETTER_COUNT] = {};
+	GetCharABCWidthsA(deviceContext, AG_FONT_FIRST_LETTER,
+					  (AG_FONT_FIRST_LETTER + AG_FONT_LETTER_COUNT - 1), widths);
+
+	Font* font = &renderer2d->DrawCommandList.Font;
+	int32 furthestLeft = 0;
+	int32 furthestRight = 0;
+	for(uint32 i = 0; i < AG_FONT_LETTER_COUNT; ++i)
+	{
+		int32 left = widths[i].abcA;
+		int32 right = left + (int32)widths[i].abcB;
+		font->Advances[i] = right + widths[i].abcC;
+
+		if(left < furthestLeft)
+		{
+			furthestLeft = left;
+		}
+
+		if(right > furthestRight)
+		{
+			furthestRight = right;
+		}
+	}
+
+	font->Margin = AG_FONT_BOX_GAP - furthestLeft;
+	font->BoxWidth = font->Margin + furthestRight + AG_FONT_BOX_GAP;
+	font->BoxHeight = metrics.tmHeight;
+	int32 imageWidth = font->BoxWidth * AG_FONT_COLUMNS;
+	int32 imageHeight = font->BoxHeight * AG_FONT_ROWS;
+
+	BITMAPINFO bitmapInfo = {};
+	bitmapInfo.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+	bitmapInfo.bmiHeader.biWidth = imageWidth;
+	bitmapInfo.bmiHeader.biHeight = -imageHeight;
+	bitmapInfo.bmiHeader.biPlanes = 1;
+	bitmapInfo.bmiHeader.biBitCount = 32;
+	bitmapInfo.bmiHeader.biCompression = BI_RGB;
+
+	uint32* pixels = nullptr;
+	HBITMAP bitmap =
+		CreateDIBSection(deviceContext, &bitmapInfo, DIB_RGB_COLORS, (void**)&pixels, nullptr, 0);
+
+	if(bitmap)
+	{
+		HGDIOBJ oldBitmap = SelectObject(deviceContext, bitmap);
+
+		SetTextColor(deviceContext, RGB(255, 255, 255));
+		SetBkColor(deviceContext, RGB(0, 0, 0));
+
+		for(uint32 i = 0; i < AG_FONT_LETTER_COUNT; ++i)
+		{
+			char letter = (char)(AG_FONT_FIRST_LETTER + i);
+			uint32 column = i % AG_FONT_COLUMNS;
+			uint32 row = i / AG_FONT_COLUMNS;
+
+			TextOutA(deviceContext, ((column * font->BoxWidth) + font->Margin),
+					 (row * font->BoxHeight), &letter, 1);
+		}
+
+		GdiFlush();
+
+		for(int32 i = 0; i < (imageWidth * imageHeight); ++i)
+		{
+			uint32 brightness = pixels[i] & 0xFF;
+			pixels[i] = (brightness << 24) | 0x00FFFFFF;
+		}
+
+		renderer2d->Textures[TEXTURE_FONT] =
+			Win32OpenGLCreateTexture(opengl, pixels, imageWidth, imageHeight);
+
+		SelectObject(deviceContext, oldBitmap);
+		DeleteObject(bitmap);
+	}
+
+	SelectObject(deviceContext, oldLogicalFont);
+	DeleteDC(deviceContext);
+	DeleteObject(logicalFont);
 }
 
 static GLuint Win32OpenGLCompileShader(Win32OpenGL* opengl, GLenum type, const char* source)
@@ -1742,6 +1853,8 @@ int WINAPI WinMain(HINSTANCE instance, HINSTANCE, PSTR, int)
 	Platform->Window.IsRunning = true;
 
 	Win32LoadTextures(&Platform->Renderer2D, &Platform->OpenGL, &platformMemory);
+	Win32LoadFont(&Platform->Renderer2D, &Platform->OpenGL,
+				  "Data/Fonts/Poppins/Poppins-Regular.ttf", "Poppins", 24);
 
 	Input gameInput = {};
 
